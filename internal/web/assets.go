@@ -13,13 +13,14 @@ import (
 )
 
 type devicePage struct {
-	ID     int64
-	Input  store.DeviceInput
-	View   store.DeviceView
-	Areas  []store.Area
-	Events []store.EventView
-	Now    time.Time
-	Error  string
+	TracePanel deviceTracePage
+	ID         int64
+	Input      store.DeviceInput
+	View       store.DeviceView
+	Areas      []store.Area
+	Events     []store.EventView
+	Now        time.Time
+	Error      string
 }
 
 func (app *application) loadDevice(r *http.Request, id int64) (devicePage, bool, error) {
@@ -38,6 +39,10 @@ func (app *application) loadDevice(r *http.Request, id int64) (devicePage, bool,
 	d := rows[0]
 	data.Input = store.DeviceInput{Code: d.Code, Name: d.Name, AreaID: d.AreaID,
 		Address: d.Target.IP.String(), Port: int(d.Target.Port), Enabled: d.Enabled}
+	data.TracePanel, err = app.loadTraces(r, id)
+	if err != nil {
+		return data, false, err
+	}
 	data.Events, err = app.store.Events(ctx, 0, id, time.Time{}, time.Time{}, 25, 0)
 	return data, true, err
 }

@@ -133,6 +133,10 @@ func initializeSchema(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	var hadSpans bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='patrol_spans')").Scan(&hadSpans); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return err
 	}
@@ -142,6 +146,20 @@ func initializeSchema(ctx context.Context, tx *sql.Tx) error {
 			SELECT id, device_id, area_id, area_name, version, at_ns, event FROM state_events_v1;
 			DROP TABLE state_events_v1;
 		`); err != nil {
+			return err
+		}
+	}
+	var hasInterval bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('probe_settings') WHERE name='device_path_interval_ns')").Scan(&hasInterval); err != nil {
+		return err
+	}
+	if !hasInterval {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE probe_settings ADD COLUMN device_path_interval_ns INTEGER NOT NULL DEFAULT 300000000000"); err != nil {
+			return err
+		}
+	}
+	if !hadSpans {
+		if err := importPatrolHistory(ctx, tx); err != nil {
 			return err
 		}
 	}

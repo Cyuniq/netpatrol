@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS probe_settings (
     tcp_timeout_ns INTEGER NOT NULL,
     fast_interval_ns INTEGER NOT NULL,
     slow_interval_ns INTEGER NOT NULL,
-    slow_after_ns INTEGER NOT NULL
+    slow_after_ns INTEGER NOT NULL,
+    device_path_interval_ns INTEGER NOT NULL DEFAULT 300000000000
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS latest_results (
@@ -73,6 +74,34 @@ CREATE TABLE IF NOT EXISTS latest_results (
     completed_ns INTEGER NOT NULL,
     snapshot TEXT NOT NULL
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS patrol_spans (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    start_ns INTEGER NOT NULL, last_ns INTEGER NOT NULL, end_ns INTEGER NOT NULL,
+    version INTEGER NOT NULL, area_id INTEGER NOT NULL, state TEXT NOT NULL,
+    ending TEXT NOT NULL DEFAULT 'open',
+    PRIMARY KEY(device_id,start_ns)
+) WITHOUT ROWID, STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS patrol_open ON patrol_spans(device_id) WHERE ending='open';
+CREATE INDEX IF NOT EXISTS patrol_end ON patrol_spans(end_ns);
+
+CREATE TABLE IF NOT EXISTS device_trace_queue (
+    device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL, requested_ns INTEGER NOT NULL, last_ns INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL, pending INTEGER NOT NULL, reason TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS device_traces (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    started_ns INTEGER NOT NULL, reason TEXT NOT NULL, sample TEXT NOT NULL,
+    PRIMARY KEY(device_id,started_ns)
+) WITHOUT ROWID, STRICT;
+CREATE INDEX IF NOT EXISTS device_traces_age ON device_traces(started_ns);
+
+CREATE TRIGGER IF NOT EXISTS patrol_device_change AFTER UPDATE OF version,area_id ON devices
+WHEN OLD.version<>NEW.version OR OLD.area_id<>NEW.area_id BEGIN
+    UPDATE patrol_spans SET ending='gap', end_ns=last_ns WHERE device_id=NEW.id AND ending='open';
+    DELETE FROM device_trace_queue WHERE device_id=NEW.id AND version<>NEW.version;
+END;
 
 CREATE TABLE IF NOT EXISTS ping_minutes (
     device_id INTEGER NOT NULL REFERENCES devices(id),

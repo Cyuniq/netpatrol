@@ -93,6 +93,7 @@
 <div><dt>最近一次 TCP</dt><dd>{{template "probe-result" .View.Snapshot.LastRound.TCP}}{{with .View.Snapshot.LastRound.TCP.Detail}}<small>{{.}}</small>{{end}}<small>最近成功 {{when .View.Snapshot.TCPLastSuccess}}</small></dd></div>
 </dl></section>
 {{template "latency" (printf "/devices/%d/latency" .ID)}}
+{{template "device-traces" .TracePanel}}
 <div class="section-heading" id="edit-device"><h2>修改设备</h2><a href="/devices/{{.ID}}/delete" class="action-danger">删除设备</a></div>{{end}}
 {{if .Error}}<div class="notice" role="alert">{{.Error}}</div>{{end}}
 <form class="card panel form-grid" method="post" action="{{if .ID}}/devices/{{.ID}}{{else}}/devices{{end}}">

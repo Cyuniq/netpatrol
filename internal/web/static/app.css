@@ -1,3 +1,9 @@
+.patrol-ranks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1.25rem}
+.patrol-strip{width:100%;min-width:16rem;height:1.25rem;display:block;cursor:crosshair;touch-action:none;border-radius:.2rem}
+#patrol-timeline th:last-child{width:72%}
+.patrol-legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:.15rem;margin:0 .2rem 0 .7rem}
+.patrol-legend .healthy{background:#208169}.patrol-legend .partial{background:#ce8a19}.patrol-legend .down{background:#c94646}.patrol-legend .unknown{background:#d9dfe4}
+#device-traces details{margin:.6rem 0}#device-traces summary{cursor:pointer}
 :root {
   color-scheme: light;
   font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;

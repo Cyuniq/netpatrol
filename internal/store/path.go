@@ -36,6 +36,8 @@ type PathWatch struct {
 }
 
 type PathTask struct {
+	Device         bool
+	Reason         string
 	ID, Generation int64
 	Address        netip.Addr
 }
@@ -175,9 +177,22 @@ func (s *Store) PathWatch(ctx context.Context, id int64) (PathWatch, error) {
 
 func (s *Store) DuePathChecks(ctx context.Context, now time.Time, limit int) ([]PathTask, error) {
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT id, generation, address FROM probe_paths WHERE enabled = 1 AND next_check_ns <= ?
-		ORDER BY next_check_ns, id LIMIT ?
-	`, now.UnixNano(), limit)
+		WITH config AS (
+			SELECT coalesce((SELECT device_path_interval_ns FROM probe_settings WHERE id=1),?3) AS interval
+		), watches AS (
+			SELECT 0 AS device,id,generation,address,'' AS reason,next_check_ns AS due
+			FROM probe_paths WHERE enabled=1 AND next_check_ns<=?1 ORDER BY due,id LIMIT ?2
+		), diagnostics AS (
+			SELECT 1 AS device,d.id,d.version AS generation,d.address,q.reason,max(q.requested_ns,q.last_ns+c.interval) AS due
+			FROM device_trace_queue q JOIN devices d ON d.id=q.device_id AND d.version=q.version CROSS JOIN config c
+			WHERE d.enabled=1 AND due<=?1 AND (q.active=1 OR (q.pending=1 AND q.requested_ns+c.interval>=?1))
+			ORDER BY due,d.id LIMIT ?2
+		), candidates AS (
+			SELECT * FROM watches UNION ALL SELECT * FROM diagnostics
+		)
+		SELECT device,id,generation,address,reason FROM candidates
+		ORDER BY row_number() OVER (PARTITION BY device ORDER BY due,id),due,device,id LIMIT ?2
+	`, now.UnixNano(), limit, monitor.DefaultSettings().DevicePathInterval)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +201,7 @@ func (s *Store) DuePathChecks(ctx context.Context, now time.Time, limit int) ([]
 	for rows.Next() {
 		var task PathTask
 		var address string
-		if err := rows.Scan(&task.ID, &task.Generation, &address); err != nil {
+		if err := rows.Scan(&task.Device, &task.ID, &task.Generation, &address, &task.Reason); err != nil {
 			return nil, err
 		}
 		task.Address, err = netip.ParseAddr(address)
@@ -204,6 +219,26 @@ func (s *Store) RecordPathCheck(ctx context.Context, task PathTask, sample PathS
 		return err
 	}
 	defer tx.Rollback()
+	if task.Device {
+		res, err := tx.ExecContext(ctx, `UPDATE device_trace_queue SET last_ns=?,pending=CASE WHEN requested_ns<=? THEN 0 ELSE pending END
+		WHERE device_id=? AND version=? AND last_ns<? AND EXISTS(SELECT 1 FROM devices WHERE id=? AND version=? AND enabled=1 AND address=?)`,
+			sample.Completed.UnixNano(), sample.Started.UnixNano(), task.ID, task.Generation, sample.Started.UnixNano(), task.ID, task.Generation, task.Address.String())
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		raw, err := json.Marshal(sample)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO device_traces(device_id,started_ns,reason,sample) VALUES(?,?,?,?)", task.ID, sample.Started.UnixNano(), task.Reason, string(raw)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	var previous sql.NullString
 	var interval int64
 	err = tx.QueryRowContext(ctx, `

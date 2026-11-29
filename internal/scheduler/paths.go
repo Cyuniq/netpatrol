@@ -23,13 +23,17 @@ func RunPathChecks(ctx context.Context, db *store.Store, saturated *atomic.Bool)
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	results := make(chan pathResult, maxActive)
-	active := make(map[int64]struct{}, maxActive)
+	type taskKey struct {
+		device bool
+		id     int64
+	}
+	active := make(map[taskKey]struct{}, maxActive)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case result := <-results:
-			delete(active, result.task.ID)
+			delete(active, taskKey{result.task.Device, result.task.ID})
 			if err := db.RecordPathCheck(ctx, result.task, result.sample); err != nil && ctx.Err() == nil {
 				log.Printf("记录路径 %d 的检测: %v", result.task.ID, err)
 			}
@@ -45,13 +49,14 @@ func RunPathChecks(ctx context.Context, db *store.Store, saturated *atomic.Bool)
 				continue
 			}
 			for _, task := range tasks {
-				if _, running := active[task.ID]; running {
+				key := taskKey{task.Device, task.ID}
+				if _, running := active[key]; running {
 					continue
 				}
 				if len(active) == maxActive {
 					break
 				}
-				active[task.ID] = struct{}{}
+				active[key] = struct{}{}
 				workers.Go(func() {
 					sample := store.PathSample{Address: task.Address, Started: time.Now()}
 					trace, err := monitor.Trace(ctx, task.Address)

@@ -74,8 +74,15 @@ func recordRound(ctx context.Context, tx *sql.Tx, observation Observation, setti
 		}
 		state.Snapshot.Evaluated = state.Evaluated
 	}
+	previousRound := state.Snapshot.LastRound
 	event := state.Snapshot.ApplyWithSettings(round, settings)
 	state.Evaluated = state.Snapshot.Evaluated
+	if err := recordPatrolSpan(ctx, tx, observation, areaID, state.Snapshot, settings); err != nil {
+		return err
+	}
+	if err := updateTraceQueue(ctx, tx, observation, previousRound); err != nil {
+		return err
+	}
 	encoded, err := json.Marshal(state)
 	if err != nil {
 		return err
@@ -138,7 +145,15 @@ func (s *Store) ResetMonitoring(ctx context.Context, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "UPDATE patrol_spans SET ending='gap',end_ns=last_ns WHERE ending='open'; DELETE FROM device_trace_queue"); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
 		UPDATE latest_results
 		SET state = ?, state_since_ns = ?, snapshot = json_set(
 		  json_remove(snapshot, '$.both_failed_since', '$.actual_interval_ns'),
@@ -152,7 +167,10 @@ func (s *Store) ResetMonitoring(ctx context.Context, at time.Time) error {
 		)`,
 		initial.State, at.UnixNano(), initial.State, at.Format(time.RFC3339Nano), settings.FastInterval,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) PruneMonitoring(ctx context.Context, at time.Time) error {
@@ -166,6 +184,12 @@ func (s *Store) PruneMonitoring(ctx context.Context, at time.Time) error {
 		return err
 	}
 	cutoff := at.Add(-180 * 24 * time.Hour).UnixNano()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM patrol_spans WHERE end_ns<?", cutoff); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM device_traces WHERE started_ns<?", at.Add(-30*24*time.Hour).UnixNano()); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM state_events WHERE at_ns < ?", cutoff); err != nil {
 		return err
 	}

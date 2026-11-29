@@ -6,18 +6,23 @@ import (
 )
 
 type Settings struct {
+	DevicePathInterval                    time.Duration
 	PingTimeout, TCPTimeout               time.Duration
 	FastInterval, SlowInterval, SlowAfter time.Duration
 }
 
 func DefaultSettings() Settings {
 	return Settings{
-		PingTimeout: time.Second, TCPTimeout: 2 * time.Second,
+		DevicePathInterval: 5 * time.Minute,
+		PingTimeout:        time.Second, TCPTimeout: 2 * time.Second,
 		FastInterval: FastInterval, SlowInterval: SlowInterval, SlowAfter: SlowAfter,
 	}
 }
 
 func (s Settings) Validate() error {
+	if s.DevicePathInterval < time.Minute || s.DevicePathInterval > 24*time.Hour {
+		return errors.New("设备异常路径检测间隔必须在 60～86,400 秒之间")
+	}
 	if s.PingTimeout < 100*time.Millisecond || s.PingTimeout > 30*time.Second {
 		return errors.New("Ping 超时必须在 100～30,000 毫秒之间")
 	}

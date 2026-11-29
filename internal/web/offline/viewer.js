@@ -4,9 +4,10 @@
   const fields = byId("filters").elements;
   const at = Number(document.body.dataset.at);
   const states = {healthy:"正常", partial:"部分异常", down:"不可达", unknown:"未知", disabled:"停用"};
-  const titles = {devices:"设备", paths:"路径", events:"状态记录", tables:"数据表与 SQL"};
+  const titles = {devices:"设备", paths:"路径", patrol:"巡检分析", events:"状态记录", tables:"数据表与 SQL"};
   const outcomes = {passed:"通过", timeout:"超时", refused:"连接拒绝", unreachable:"不可达", local_error:"本地异常"};
   const size = 100;
+  let patrol;
   let query, tab = "devices", page = 0, disposeChart;
   const timestamp = ms => new Date(Number(ms)).toLocaleString("zh-CN", {hour12:false});
   byId("info").textContent = "快照时间 " + timestamp(at);
@@ -54,7 +55,7 @@
     byId("chart").replaceChildren();
     byId("extra").replaceChildren();
   }
-  function showDetail(row) {
+  function showDetail(row, from=0, to=at+1) {
     closeDetail();
     const path = tab === "paths";
     const id = Number(row[0]);
@@ -66,6 +67,22 @@
     const panel = byId("chart").querySelector(".latency-panel");
     disposeChart = initLatencyPanel(panel, {isPath:path, now:at, live:false,
       read: params => query.trend(path, id, address, interval, params)});
+    if (!path && query.rows("SELECT 1 FROM sqlite_schema WHERE name='device_traces'").length) {
+      const extra = byId("extra");
+      const title = document.createElement("h3"); title.textContent="异常路径检测"; extra.append(title);
+      const records = query.rows(byId("patrol").dataset.traceSql,[id,from,to]);
+      extra.append(table(["时间","触发原因","结果","逐跳地址"],records.map(row=>{
+        const p=JSON.parse(row.sample);
+        return [timestamp(Date.parse(p.started)),row.reason,p.message || (p.result.Reached?"已到达":"未到达"),(p.result.Hops||[]).map(h=>h.Address||"*").join(" → ")];
+      })));
+    }
+    if (!path && from>0) {
+      const related=query.rows(byId("patrol").dataset.relatedSql,[id,from,to]);
+      if(related.length) {
+        const title=document.createElement("h3");title.textContent="同期已登记路径采样 · 当前 IP";
+        byId("extra").append(title,table(["时间","路径","结果","跳数"],related.map(r=>[timestamp(r.at),r.name,r.reached?"已到达目标":"未到达目标",r.hops])));
+      }
+    }
     if (path) {
       const extra = byId("extra");
       const [watch] = query.rows("SELECT latest FROM probe_paths WHERE id=?", [id]);
@@ -169,10 +186,15 @@
     for (const button of byId("tabs").querySelectorAll("button"))
       button.setAttribute("aria-pressed",String(button.dataset.tab===tab));
     byId("heading").textContent=titles[tab];
-    byId("filters").hidden=tab==="tables";
+    const analysis = tab==="patrol";
+    byId("patrol").hidden=!analysis;
+    byId("heading").hidden=analysis;
+    byId("records").hidden=byId("count").parentElement.hidden=analysis;
+    byId("filters").hidden=tab==="tables" || analysis;
     byId("workbench").hidden=tab!=="tables";
     byId("area-label").hidden=byId("state-label").hidden=tab==="paths";
     byId("from-label").hidden=byId("to-label").hidden=tab!=="events";
+    if(analysis){ closeDetail(); error(); patrol.refresh(); return; }
     render();
   }
   function selectTable() {
@@ -197,6 +219,13 @@
       query=new OfflineQueries(db,at);
       const areas=query.rows("SELECT id,name FROM areas UNION SELECT area_id,area_name FROM state_events ORDER BY name");
       fields.area.replaceChildren(new Option("全部区域",""),...areas.map(a=>new Option(a.name,a.id)));
+      byId("patrol-area").replaceChildren(new Option("全部区域","0"),...areas.map(a=>new Option(a.name,a.id)));
+      patrol = initPatrol(at,(from,to,area)=>query.rows(byId("patrol").dataset.sql,[from,to,at,area]),
+        (id,from,to)=>{
+          selectTab("devices");
+          const [d]=query.rows("SELECT id,code,name,address FROM devices WHERE id=?",[id]);
+          if(d) showDetail([d.id,d.code,d.name,"",d.address],from,to);
+        });
       const tables=query.rows("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
       byId("tables").replaceChildren(...tables.map(t=>new Option(t.name,t.name)));
       byId("tables").value="devices";

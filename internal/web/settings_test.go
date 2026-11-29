@@ -38,7 +38,7 @@ func TestProbeSettingsPagePersistsAndValidatesChanges(t *testing.T) {
 	}
 	form := url.Values{
 		"fast_interval": {"4"}, "slow_interval": {"30"}, "slow_after": {"40"},
-		"ping_timeout": {"500"}, "tcp_timeout": {"1700"},
+		"ping_timeout": {"500"}, "tcp_timeout": {"1700"}, "device_path_interval": {"75"},
 	}
 	if result := send(form); result.Code != http.StatusSeeOther {
 		t.Fatalf("save returned %d: %s", result.Code, result.Body.String())
@@ -53,7 +53,7 @@ func TestProbeSettingsPagePersistsAndValidatesChanges(t *testing.T) {
 	}
 	defer reopened.Close()
 	got, err := reopened.Settings(ctx)
-	expected := monitor.Settings{FastInterval: 4 * time.Second, SlowInterval: 30 * time.Second, SlowAfter: 40 * time.Second,
+	expected := monitor.Settings{DevicePathInterval: 75 * time.Second, FastInterval: 4 * time.Second, SlowInterval: 30 * time.Second, SlowAfter: 40 * time.Second,
 		PingTimeout: 500 * time.Millisecond, TCPTimeout: 1700 * time.Millisecond}
 	if err != nil || got != expected {
 		t.Fatalf("reopened settings = %+v, error = %v", got, err)

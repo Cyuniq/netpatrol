@@ -5,7 +5,7 @@
 {{range .Areas}}{{$area := .}}
 <details id="area-{{.ID}}" class="card panel area-edit" {{if or (eq $.EditID .ID) (and $.Error (eq $.ID .ID))}}open{{end}}>
 <summary>{{.Name}} <span class="muted">{{range .Networks}}{{.}} {{end}}</span>
-  <span class="actions area-actions"><a href="/areas?edit={{.ID}}#area-{{.ID}}" aria-label="修改区域 {{.Name}}">修改</a><a href="/areas/{{.ID}}/delete" class="action-danger" aria-label="删除区域 {{.Name}}">删除</a></span>
+  <span class="actions area-actions"><a href="/patrol?area={{.ID}}#timeline">设备时间线</a><a href="/areas?edit={{.ID}}#area-{{.ID}}" aria-label="修改区域 {{.Name}}">修改</a><a href="/areas/{{.ID}}/delete" class="action-danger" aria-label="删除区域 {{.Name}}">删除</a></span>
 </summary>
 {{if and $.Error (eq $.ID .ID)}}<p class="notice" role="alert">{{$.Error}}</p>{{end}}
 <form action="/areas" method="post" class="form-grid">
@@ -42,7 +42,7 @@
 
 {{define "events"}}
 {{template "head" "状态记录"}}
-<div class="page-heading"><h1>状态记录</h1></div>
+<div class="page-heading"><h1>状态记录</h1><a href="/patrol?area={{.Area}}">故障时段与掉线排行</a></div>
 <form action="/events" method="get" class="filters card">
 <label>区域<select name="area"><option value="">全部区域</option>{{range .Areas}}<option value="{{.ID}}" {{if eq .ID $.Area}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <label>设备<select name="device"><option value="">全部设备</option>{{range .Devices}}<option value="{{.ID}}" {{if eq .ID $.Device}}selected{{end}}>{{.Name}} · {{.Code}}</option>{{end}}</select></label>

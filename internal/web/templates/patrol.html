@@ -1,0 +1,27 @@
+{{define "device-traces"}}
+<section id="device-traces" class="card panel" hx-get="/devices/{{.ID}}/traces?from={{.From}}&amp;to={{.To}}" hx-trigger="every 15s" hx-swap="outerHTML">
+<h2>异常路径检测</h2>
+<p>{{if .Reason}}触发原因 · {{.Reason}}{{else}}等待设备不可用或 Ping 丢包{{end}} · 全局复测间隔 {{duration .Interval}} · 最近 50 次</p>
+{{if .To}}<p>当前仅显示所选时段。 <a href="/devices/{{.ID}}#device-traces">查看近期全部</a></p>{{end}}
+{{range $i,$t := .Traces}}<details id="trace-{{$.ID}}-{{.Started.UnixNano}}" hx-preserve {{if eq $i 0}}open{{end}}><summary>{{when .Started}} · {{.Reason}} · {{if .Message}}检测出错{{else if .Result.Reached}}已到达目标{{else}}未到达目标{{end}}</summary>
+<p>{{.Address}} · 完成于 {{when .Completed}} {{.Message}}</p>
+{{if .Result.Hops}}{{template "path-hops" .Result.Hops}}{{end}}</details>
+{{else}}<p class="muted">暂无检测记录</p>{{end}}
+{{if .Related}}<h3>同期已登记路径采样 · 当前 IP</h3><table><thead><tr><th>时间</th><th>路径</th><th>结果</th><th>跳数</th></tr></thead><tbody>{{range .Related}}<tr><td>{{when .At}}</td><td>{{.Name}}</td><td>{{if .Reached}}已到达目标{{else}}未到达目标{{end}}</td><td>{{.Hops}}</td></tr>{{end}}</tbody></table>{{end}}</section>{{end}}
+
+{{define "patrol"}}{{template "head" "巡检分析"}}
+<h1>巡检分析</h1><section id="patrol" data-now="{{.Now}}">
+<script defer src="/static/patrol.js"></script>
+<label>区域<select id="patrol-area"><option value="0">全部区域</option>{{range .Areas}}<option value="{{.ID}}" {{if eq $.Area .ID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+{{template "patrol-controls"}}</section>{{template "foot"}}{{end}}
+
+{{define "patrol-controls"}}
+<form class="filters card" id="patrol-range">
+<button type="button" class="button" data-period="yesterday">昨日</button><button type="button" class="button" data-period="day">近 24 小时</button><button type="button" class="button" data-period="week">近 7 天</button>
+<label>开始时间<input type="datetime-local" step="1" required name="from"></label><label>结束时间<input type="datetime-local" step="1" required name="to"></label>
+<button class="button" type="submit">查询</button></form><p id="patrol-status" role="status"></p>
+<div id="patrol-content" hidden><section class="patrol-ranks"><div><h2>掉线次数排行</h2><div id="rank-count"></div></div><div><h2>累计不可达时长排行</h2><div id="rank-time"></div></div></section>
+<section id="timeline"><h2>区域多设备时间线</h2><p class="patrol-legend"><i class="healthy"></i>正常 <i class="partial"></i>部分异常 <i class="down"></i>不可达 <i class="unknown"></i>无数据</p>
+<p class="muted">拖选任意一行的时间轴，可查看该时段受影响的设备。键盘操作可直接输入起止时间。</p>
+<label class="check"><input id="affected-only" type="checkbox">仅看所选时段异常设备</label><div id="patrol-timeline"></div></section>
+<section><h2>故障时段</h2><p class="muted">掉线次数仅统计所选时段内新发生的不可达。时长按与查询时段重叠的部分计算。</p><div id="patrol-incidents"></div></section></div>{{end}}

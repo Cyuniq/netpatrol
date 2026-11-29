@@ -74,7 +74,7 @@ func (app *application) writeOfflineArchive(ctx context.Context, output io.Write
 	// browser can open the archive on file:// without fetching a WASM URL.
 	for _, source := range []string{
 		"offline/viewer.js", "offline/queries.js", "offline/sql-wasm-inline.js", "offline/sql-js-LICENSE.txt",
-		"static/app.css", "static/echarts.min.js", "static/latency.js", "static/echarts-LICENSE.txt", "static/echarts-NOTICE.txt",
+		"static/patrol.js", "static/app.css", "static/echarts.min.js", "static/latency.js", "static/echarts-LICENSE.txt", "static/echarts-NOTICE.txt",
 	} {
 		data, err := files.ReadFile(source)
 		if err != nil {

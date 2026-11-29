@@ -18,6 +18,7 @@ type settingField struct {
 
 func settingFields(settings *monitor.Settings) []settingField {
 	fields := []settingField{
+		{Key: "device_path_interval", Label: "设备异常路径检测间隔", Unit: "秒", Min: 60, Max: 86400, duration: &settings.DevicePathInterval, scale: time.Second},
 		{Key: "fast_interval", Label: "常规探测间隔", Unit: "秒", Min: 1, Max: 3600, duration: &settings.FastInterval, scale: time.Second},
 		{Key: "slow_interval", Label: "降频后的探测间隔", Unit: "秒", Min: 1, Max: 86400, duration: &settings.SlowInterval, scale: time.Second},
 		{Key: "slow_after", Label: "双失败持续多久后降频", Unit: "秒", Min: 1, Max: 86400, duration: &settings.SlowAfter, scale: time.Second},
@@ -53,11 +54,18 @@ func (app *application) saveSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "表单无效", http.StatusBadRequest)
 		return
 	}
-	var settings monitor.Settings
+	settings, err := app.store.Settings(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	fields := settingFields(&settings)
 	var validation error
 	for i := range fields {
 		field := &fields[i]
+		if field.Key == "device_path_interval" && !r.PostForm.Has(field.Key) {
+			continue
+		}
 		field.Value = r.PostForm.Get(field.Key)
 		value, err := strconv.Atoi(field.Value)
 		if err != nil || value < field.Min || value > field.Max {
