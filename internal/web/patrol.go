@@ -2,7 +2,9 @@ package web
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"netpatrol/internal/store"
@@ -70,11 +72,34 @@ func (app *application) loadTraces(r *http.Request, id int64) (deviceTracePage, 
 	panel.Traces, err = app.store.DeviceTraces(r.Context(), id, time.UnixMilli(from), end)
 	return panel, err
 }
+
+func (app *application) hopSamples(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	id := positiveID(r.PathValue("id"))
+	from, errFrom := strconv.ParseInt(q.Get("from"), 10, 64)
+	to, errTo := strconv.ParseInt(q.Get("to"), 10, 64)
+	before, errCursor := strconv.ParseInt(q.Get("before"), 10, 64)
+	limit, errLimit := strconv.Atoi(q.Get("limit"))
+	validRange := errFrom == nil && errTo == nil && from >= 0 && to > from && to <= math.MaxInt64/int64(time.Millisecond)
+	validPage := errCursor == nil && before > 0 && errLimit == nil && limit >= 1 && limit <= 64
+	if id == 0 || !validRange || !validPage {
+		http.Error(w, "无效的逐跳查询范围", http.StatusBadRequest)
+		return
+	}
+	samples, err := app.store.HopSamples(r.Context(), id, from, to, before, limit)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(samples)
+}
+
 func (app *application) tracePanel(w http.ResponseWriter, r *http.Request) {
 	panel, err := app.loadTraces(r, positiveID(r.PathValue("id")))
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	app.render(w, "device-traces", 200, panel)
+	app.render(w, "trace-history", 200, panel)
 }

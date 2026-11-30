@@ -49,6 +49,6 @@
 <label>开始日期<input type="date" name="from" value="{{.From}}"></label>
 <label>结束日期<input type="date" name="through" value="{{.Through}}"></label><button class="button" type="submit">筛选</button>
 </form>
-{{template "event-table" .Rows}}
+{{template "event-table" .}}
 <nav class="pagination" aria-label="状态记录分页">{{if .Previous}}<a href="{{.Previous}}">上一页</a>{{end}}{{if .Next}}<a href="{{.Next}}">下一页</a>{{end}}</nav>
 {{template "foot"}}{{end}}

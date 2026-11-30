@@ -1,13 +1,23 @@
 {{define "device-traces"}}
-<section id="device-traces" class="card panel" hx-get="/devices/{{.ID}}/traces?from={{.From}}&amp;to={{.To}}" hx-trigger="every 15s" hx-swap="outerHTML">
-<h2>异常路径检测</h2>
+<section id="device-traces" class="card panel"><h2>异常路径检测</h2>
+<div id="device-hop-panel" data-now="{{nowMillis}}" data-url="/devices/{{.ID}}/hop-samples" data-from="{{.From}}" data-to="{{.To}}" data-interval="{{.Interval.Milliseconds}}">{{template "hop-comparison"}}</div>
+{{template "trace-history" .}}</section>
+<script defer src="/static/hop-comparison.js"></script>{{end}}
+
+{{define "hop-comparison"}}<section class="hop-comparison" aria-label="逐跳延迟对比">
+<h3>逐跳延迟对比</h3><p class="muted" data-summary role="status"></p>
+<div class="table-wrap" data-matrix></div><nav class="pagination" data-pager aria-label="逐跳样本分页"></nav>
+<div data-plot hidden><h3 data-title></h3><div class="hop-chart" role="img" aria-label="选中跳点与目标端往返延迟对照"></div></div>
+</section>{{end}}
+
+{{define "trace-history"}}<div id="trace-history" data-latest="{{if .Traces}}{{(index .Traces 0).Started.UnixNano}}{{end}}" hx-get="/devices/{{.ID}}/traces?from={{.From}}&amp;to={{.To}}" hx-trigger="every 15s" hx-swap="outerHTML">
 <p>{{if .Reason}}触发原因 · {{.Reason}}{{else}}等待设备不可用或 Ping 丢包{{end}} · 全局复测间隔 {{duration .Interval}} · 最近 50 次</p>
 {{if .To}}<p>当前仅显示所选时段。 <a href="/devices/{{.ID}}#device-traces">查看近期全部</a></p>{{end}}
 {{range $i,$t := .Traces}}<details id="trace-{{$.ID}}-{{.Started.UnixNano}}" hx-preserve {{if eq $i 0}}open{{end}}><summary>{{when .Started}} · {{.Reason}} · {{if .Message}}检测出错{{else if .Result.Reached}}已到达目标{{else}}未到达目标{{end}}</summary>
 <p>{{.Address}} · 完成于 {{when .Completed}} {{.Message}}</p>
 {{if .Result.Hops}}{{template "path-hops" .Result.Hops}}{{end}}</details>
 {{else}}<p class="muted">暂无检测记录</p>{{end}}
-{{if .Related}}<h3>同期已登记路径采样 · 当前 IP</h3><table><thead><tr><th>时间</th><th>路径</th><th>结果</th><th>跳数</th></tr></thead><tbody>{{range .Related}}<tr><td>{{when .At}}</td><td>{{.Name}}</td><td>{{if .Reached}}已到达目标{{else}}未到达目标{{end}}</td><td>{{.Hops}}</td></tr>{{end}}</tbody></table>{{end}}</section>{{end}}
+{{if .Related}}<h3>同期已登记路径采样 · 当前 IP</h3><table><thead><tr><th>时间</th><th>路径</th><th>结果</th><th>跳数</th></tr></thead><tbody>{{range .Related}}<tr><td>{{when .At}}</td><td>{{.Name}}</td><td>{{if .Reached}}已到达目标{{else}}未到达目标{{end}}</td><td>{{.Hops}}</td></tr>{{end}}</tbody></table>{{end}}</div>{{end}}
 
 {{define "patrol"}}{{template "head" "巡检分析"}}
 <h1>巡检分析</h1><section id="patrol" data-now="{{.Now}}">

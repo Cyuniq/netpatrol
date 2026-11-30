@@ -8,7 +8,7 @@
   const outcomes = {passed:"通过", timeout:"超时", refused:"连接拒绝", unreachable:"不可达", local_error:"本地异常"};
   const size = 100;
   let patrol;
-  let query, tab = "devices", page = 0, disposeChart;
+  let query, tab = "devices", page = 0, disposeChart, hopComparison;
   const timestamp = ms => new Date(Number(ms)).toLocaleString("zh-CN", {hour12:false});
   byId("info").textContent = "快照时间 " + timestamp(at);
 
@@ -49,13 +49,15 @@
     return el;
   }
   function closeDetail() {
+    hopComparison?.dispose();
+    hopComparison = undefined;
     disposeChart?.();
     disposeChart = undefined;
     byId("detail").hidden = true;
     byId("chart").replaceChildren();
     byId("extra").replaceChildren();
   }
-  function showDetail(row, from=0, to=at+1) {
+  function showDetail(row, from=0, to=0) {
     closeDetail();
     const path = tab === "paths";
     const id = Number(row[0]);
@@ -70,7 +72,14 @@
     if (!path && query.rows("SELECT 1 FROM sqlite_schema WHERE name='device_traces'").length) {
       const extra = byId("extra");
       const title = document.createElement("h3"); title.textContent="异常路径检测"; extra.append(title);
-      const records = query.rows(byId("patrol").dataset.traceSql,[id,from,to]);
+      extra.append(byId("hop-template").content.cloneNode(true));
+      const settings=query.rows("SELECT device_path_interval_ns AS interval FROM probe_settings WHERE id=1");
+      hopComparison=initHopComparison(extra.querySelector(".hop-comparison"), {
+        from,to, now:()=>at+1, interval:(settings[0]?.interval ?? 300e9)/1e6,
+        read: (start,end,before,limit)=>query.rows(byId("patrol").dataset.hopSql,[id,start,end,before,limit])
+      });
+      hopComparison.refresh();
+      const records = query.rows(byId("patrol").dataset.traceSql,[id,from,to||at+1]);
       extra.append(table(["时间","触发原因","结果","逐跳地址"],records.map(row=>{
         const p=JSON.parse(row.sample);
         return [timestamp(Date.parse(p.started)),row.reason,p.message || (p.result.Reached?"已到达":"未到达"),(p.result.Hops||[]).map(h=>h.Address||"*").join(" → ")];
@@ -105,6 +114,11 @@
       })));
     }
     byId("detail").scrollIntoView({block:"start"});
+  }
+  function openPatrolDevice(id,from,to) {
+    selectTab("devices");
+    const [d]=query.rows("SELECT id,code,name,address FROM devices WHERE id=?",[id]);
+    if(d) showDetail([d.id,d.code,d.name,"",d.address],from,to);
   }
   function day(raw, nextDay) {
     const d = new Date(raw + "T00:00:00");
@@ -142,7 +156,7 @@
         sql = `SELECT e.at_ns/1000000 AS 时间,d.name AS 设备,e.area_name AS 区域,
           json_extract(e.event,'$.previous') AS 此前状态,json_extract(e.event,'$.current') AS 当前状态,
           json_extract(e.event,'$.round.target.ip') AS IP,json_extract(e.event,'$.round.target.port') AS TCP端口,
-          json_extract(e.event,'$.round.ping.outcome') AS Ping,json_extract(e.event,'$.round.tcp.outcome') AS TCP
+          json_extract(e.event,'$.round.ping.outcome') AS Ping,json_extract(e.event,'$.round.tcp.outcome') AS TCP,e.device_id AS device_id
           FROM state_events e JOIN devices d ON d.id=e.device_id`;
         if (fields.area.value) filter("e.area_id=?",Number(fields.area.value));
         if (fields.state.value) filter("json_extract(e.event,'$.current')=?",fields.state.value);
@@ -168,7 +182,15 @@
     error();
     try {
       const data=records();
-      byId("records").replaceChildren(table(data.columns,data.rows,["devices","paths"].includes(tab)?showDetail:null));
+      let action=["devices","paths"].includes(tab)?showDetail:null;
+      if(tab==="events") {
+        const ids=new Map(data.rows.map(row=>[row,Number(row.pop())]));
+        data.columns.pop();
+        const from=fields.from.value?day(fields.from.value,false):0;
+        const to=fields.to.value?day(fields.to.value,true):(from?at+1:0);
+        action=row=>openPatrolDevice(ids.get(row),from,to);
+      }
+      byId("records").replaceChildren(table(data.columns,data.rows,action));
       byId("count").textContent = data.rows.length ? "第 "+(page+1)+" 页 · 第 "+(page*size+1)+"–"+(page*size+data.rows.length)+" 条" : "0 条";
       byId("prev").disabled = page===0;
       byId("next").disabled = !data.more;
@@ -221,11 +243,7 @@
       fields.area.replaceChildren(new Option("全部区域",""),...areas.map(a=>new Option(a.name,a.id)));
       byId("patrol-area").replaceChildren(new Option("全部区域","0"),...areas.map(a=>new Option(a.name,a.id)));
       patrol = initPatrol(at,(from,to,area)=>query.rows(byId("patrol").dataset.sql,[from,to,at,area]),
-        (id,from,to)=>{
-          selectTab("devices");
-          const [d]=query.rows("SELECT id,code,name,address FROM devices WHERE id=?",[id]);
-          if(d) showDetail([d.id,d.code,d.name,"",d.address],from,to);
-        });
+        openPatrolDevice);
       const tables=query.rows("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
       byId("tables").replaceChildren(...tables.map(t=>new Option(t.name,t.name)));
       byId("tables").value="devices";

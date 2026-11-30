@@ -12,13 +12,18 @@ import (
 	"netpatrol/internal/store"
 )
 
+type eventTable struct {
+	Rows         []store.EventView
+	FromMS, ToMS int64
+}
+
 type devicePage struct {
 	TracePanel deviceTracePage
 	ID         int64
 	Input      store.DeviceInput
 	View       store.DeviceView
 	Areas      []store.Area
-	Events     []store.EventView
+	Events     eventTable
 	Now        time.Time
 	Error      string
 }
@@ -43,7 +48,8 @@ func (app *application) loadDevice(r *http.Request, id int64) (devicePage, bool,
 	if err != nil {
 		return data, false, err
 	}
-	data.Events, err = app.store.Events(ctx, 0, id, time.Time{}, time.Time{}, 25, 0)
+	data.Events.FromMS, data.Events.ToMS = data.TracePanel.From, data.TracePanel.To
+	data.Events.Rows, err = app.store.Events(ctx, 0, id, time.Time{}, time.Time{}, 25, 0)
 	return data, true, err
 }
 
@@ -242,12 +248,20 @@ func (app *application) events(w http.ResponseWriter, r *http.Request) {
 		return "/events?" + params.Encode()
 	}
 	data := struct {
-		Rows                          []store.EventView
+		eventTable
 		Areas                         []store.Area
 		Devices                       []store.Device
 		Area, Device                  int64
 		From, Through, Previous, Next string
-	}{Rows: rows, Areas: areas, Devices: devices, Area: area, Device: device, From: query.Get("from"), Through: query.Get("through")}
+	}{eventTable: eventTable{Rows: rows}, Areas: areas, Devices: devices, Area: area, Device: device, From: query.Get("from"), Through: query.Get("through")}
+	if !from.IsZero() {
+		data.FromMS = from.UnixMilli()
+	}
+	if !through.IsZero() {
+		data.ToMS = through.UnixMilli()
+	} else if !from.IsZero() {
+		data.ToMS = time.Now().UnixMilli()
+	}
 	if len(rows) > size {
 		data.Rows = rows[:size]
 		data.Next = pageURL(page + 1)

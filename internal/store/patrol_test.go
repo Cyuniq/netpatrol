@@ -1,13 +1,56 @@
 package store
 
 import (
+	"math"
 	"net/netip"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"netpatrol/internal/monitor"
 )
+
+func TestHopSamplesWindowAndCursor(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "hops.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.db.ExecContext(ctx, `INSERT INTO areas(id,name) VALUES(1,'area');
+ INSERT INTO devices(id,code,name,area_id,address,port) VALUES
+ (1,'one','one',1,'127.0.0.1',554),(2,'two','two',1,'127.0.0.2',554)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Truncate(time.Millisecond)
+	for _, delta := range []time.Duration{-1, 0, 1, 2, time.Millisecond} {
+		for _, id := range []int{1, 2} {
+			_, err = db.db.ExecContext(ctx, "INSERT INTO device_traces VALUES(?,?,'test','{}')", id, start.Add(delta).UnixNano())
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	read := func(before int64) []HopSample {
+		t.Helper()
+		batch, err := db.HopSamples(ctx, 1, start.UnixMilli(), start.UnixMilli()+1, before, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	cursor := func(delta int64) string { return strconv.FormatInt(start.UnixNano()+delta, 10) }
+	first := read(math.MaxInt64)
+	if len(first) != 2 || first[0].Cursor != cursor(2) || first[1].Cursor != cursor(1) {
+		t.Fatal(first)
+	}
+	next := read(start.UnixNano() + 1)
+	if len(next) != 1 || next[0].Cursor != cursor(0) || string(next[0].Sample) != "{}" {
+		t.Fatal(next)
+	}
+}
 
 func TestUpgradePatrolHistory(t *testing.T) {
 	ctx := t.Context()
@@ -149,6 +192,9 @@ func TestPatrolEpisodesAndAutomaticTraces(t *testing.T) {
 	traces, err := db.DeviceTraces(ctx, id, at(0), at(90))
 	if err != nil || len(traces) != 2 || !traces[1].Result.Reached {
 		t.Fatal(traces, err)
+	}
+	if traces[1].Episode == "" || traces[0].Episode == traces[1].Episode || traces[0].Interval != time.Minute || traces[1].Interval != 5*time.Minute {
+		t.Fatalf("trace did not retain its trigger and interval: %+v", traces)
 	}
 	input.Address = "127.0.0.2"
 	if _, err := db.SaveDevice(ctx, id, input); err != nil {

@@ -38,11 +38,15 @@ type PathWatch struct {
 type PathTask struct {
 	Device         bool
 	Reason         string
+	Episode        string
+	Interval       time.Duration
 	ID, Generation int64
 	Address        netip.Addr
 }
 
 type PathSample struct {
+	Episode   string              `json:"episode,omitempty"`
+	Interval  time.Duration       `json:"interval_ns,omitempty"`
 	Address   netip.Addr          `json:"address"`
 	Started   time.Time           `json:"started"`
 	Completed time.Time           `json:"completed"`
@@ -180,17 +184,17 @@ func (s *Store) DuePathChecks(ctx context.Context, now time.Time, limit int) ([]
 		WITH config AS (
 			SELECT coalesce((SELECT device_path_interval_ns FROM probe_settings WHERE id=1),?3) AS interval
 		), watches AS (
-			SELECT 0 AS device,id,generation,address,'' AS reason,next_check_ns AS due
+			SELECT 0 AS device,id,generation,address,'' AS reason,next_check_ns AS due,'' AS episode,0 AS interval_ns
 			FROM probe_paths WHERE enabled=1 AND next_check_ns<=?1 ORDER BY due,id LIMIT ?2
 		), diagnostics AS (
-			SELECT 1 AS device,d.id,d.version AS generation,d.address,q.reason,max(q.requested_ns,q.last_ns+c.interval) AS due
+			SELECT 1 AS device,d.id,d.version AS generation,d.address,q.reason,max(q.requested_ns,q.last_ns+c.interval) AS due,cast(q.requested_ns as text) AS episode,c.interval AS interval_ns
 			FROM device_trace_queue q JOIN devices d ON d.id=q.device_id AND d.version=q.version CROSS JOIN config c
 			WHERE d.enabled=1 AND due<=?1 AND (q.active=1 OR (q.pending=1 AND q.requested_ns+c.interval>=?1))
 			ORDER BY due,d.id LIMIT ?2
 		), candidates AS (
 			SELECT * FROM watches UNION ALL SELECT * FROM diagnostics
 		)
-		SELECT device,id,generation,address,reason FROM candidates
+		SELECT device,id,generation,address,reason,episode,interval_ns FROM candidates
 		ORDER BY row_number() OVER (PARTITION BY device ORDER BY due,id),due,device,id LIMIT ?2
 	`, now.UnixNano(), limit, monitor.DefaultSettings().DevicePathInterval)
 	if err != nil {
@@ -201,7 +205,7 @@ func (s *Store) DuePathChecks(ctx context.Context, now time.Time, limit int) ([]
 	for rows.Next() {
 		var task PathTask
 		var address string
-		if err := rows.Scan(&task.Device, &task.ID, &task.Generation, &address, &task.Reason); err != nil {
+		if err := rows.Scan(&task.Device, &task.ID, &task.Generation, &address, &task.Reason, &task.Episode, &task.Interval); err != nil {
 			return nil, err
 		}
 		task.Address, err = netip.ParseAddr(address)
@@ -230,6 +234,7 @@ func (s *Store) RecordPathCheck(ctx context.Context, task PathTask, sample PathS
 		if err != nil || n == 0 {
 			return err
 		}
+		sample.Episode, sample.Interval = task.Episode, task.Interval
 		raw, err := json.Marshal(sample)
 		if err != nil {
 			return err

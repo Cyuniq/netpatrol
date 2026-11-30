@@ -4,6 +4,13 @@
 .patrol-legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:.15rem;margin:0 .2rem 0 .7rem}
 .patrol-legend .healthy{background:#208169}.patrol-legend .partial{background:#ce8a19}.patrol-legend .down{background:#c94646}.patrol-legend .unknown{background:#d9dfe4}
 #device-traces details{margin:.6rem 0}#device-traces summary{cursor:pointer}
+.hop-comparison{margin-block:1.2rem}.hop-comparison table{width:max-content;min-width:100%;font-variant-numeric:tabular-nums}
+.hop-comparison th,.hop-comparison td{max-width:15rem;vertical-align:top}.hop-comparison th:first-child{position:sticky;left:0;background:white;z-index:1}
+.hop-comparison small,.hop-comparison td strong{display:block;font-size:.8rem;overflow-wrap:anywhere}.hop-comparison td strong{color:#934812}
+.hop-choice,.hop-expand{cursor:pointer;font:inherit;color:#155c82;background:none;border:0;text-align:left;padding:.25rem}
+.hop-choice[aria-pressed=true]{font-weight:700;text-decoration:underline}.hop-expand{display:block;font-size:.8rem}
+.hop-selected td{background:#edf5fa}.hop-target td{border-top:2px solid #a84a16}.hop-comparison [data-state="超时"]{color:#8e3825}
+.hop-chart{height:19rem;width:100%}
 :root {
   color-scheme: light;
   font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;

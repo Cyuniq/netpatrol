@@ -24,7 +24,7 @@
 {{define "probe-result"}}<span {{if .Detail}}title="{{.Detail}}"{{end}}>{{result .}}</span>{{end}}
 {{define "event-table"}}
 <div class="table-wrap"><table><thead><tr><th>时间</th><th>设备</th><th>区域</th><th>目标</th><th>状态变化</th><th>Ping</th><th>TCP</th></tr></thead>
-<tbody>{{range .}}<tr><td>{{when .At}}</td><td><a href="/devices/{{.DeviceID}}">{{.DeviceName}}</a></td><td>{{.AreaName}}</td>
+<tbody>{{range .Rows}}<tr><td>{{when .At}}</td><td><a href="/devices/{{.DeviceID}}{{if or $.FromMS $.ToMS}}?from={{$.FromMS}}&amp;to={{$.ToMS}}#device-traces{{end}}">{{.DeviceName}}</a></td><td>{{.AreaName}}</td>
 <td class="mono">{{.Round.Target.IP}} / {{.Round.Target.Port}}</td>
 <td>{{if .Previous}}{{state .Previous}} → {{end}}<span class="status {{.Current}}">{{state .Current}}</span></td>
 <td>{{template "probe-result" .Round.Ping}}</td><td>{{template "probe-result" .Round.TCP}}</td></tr>

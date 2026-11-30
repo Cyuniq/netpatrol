@@ -47,6 +47,7 @@ func Handler(db *store.Store, password string, probeErrors []string, discover *d
 	}
 	pages, err := template.New("").Funcs(template.FuncMap{
 		"state": stateLabel, "result": resultLabel, "when": formatTime, "duration": formatDuration,
+		"hopSamplesSQL":  func() string { return store.HopSamplesSQL },
 		"relatedPathSQL": func() string { return store.RelatedPathSQL },
 		"patrolSQL":      func() string { return store.PatrolReportSQL }, "deviceTraceSQL": func() string { return store.DeviceTraceSQL },
 		"age": stateAge, "loss": lossLabel,
@@ -110,6 +111,7 @@ func Handler(db *store.Store, password string, probeErrors []string, discover *d
 	mux.HandleFunc("GET /patrol", app.patrol)
 	mux.HandleFunc("GET /patrol/data", app.patrolData)
 	mux.HandleFunc("GET /devices/{id}/traces", app.tracePanel)
+	mux.HandleFunc("GET /devices/{id}/hop-samples", app.hopSamples)
 	mux.HandleFunc("GET /settings", app.settings)
 	mux.HandleFunc("POST /settings", app.saveSettings)
 	for _, resource := range []string{"devices", "paths", "areas"} {

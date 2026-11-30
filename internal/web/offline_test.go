@@ -61,7 +61,7 @@ func TestOfflineBundleIncludesUnfilteredSnapshotAndBrowserAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"assets/app.css", "assets/sql-wasm-inline.js", "assets/echarts.min.js", "assets/latency.js", "assets/queries.js", "assets/viewer.js", "assets/patrol.js"} {
+	for _, path := range []string{"assets/app.css", "assets/sql-wasm-inline.js", "assets/echarts.min.js", "assets/latency.js", "assets/queries.js", "assets/viewer.js", "assets/patrol.js", "assets/hop-comparison.js"} {
 		if _, err := fs.Stat(z, path); err != nil || !strings.Contains(string(html), path) {
 			t.Fatalf("missing offline resource %s", path)
 		}

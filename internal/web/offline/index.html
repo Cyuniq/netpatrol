@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="assets/app.css">
 <style>[hidden]{display:none!important} .top button{margin:.35rem 0} #sql{width:100%;font-family:monospace} #records td{max-width:36rem;overflow-wrap:anywhere;white-space:pre-wrap} #tabs{flex-wrap:wrap} #tabs [aria-pressed=true]{background:var(--accent);color:white}</style>
 <script defer src="assets/sql-wasm-inline.js"></script><script defer src="assets/echarts.min.js"></script>
-<script defer src="assets/patrol.js"></script><script defer src="assets/latency.js"></script><script defer src="assets/queries.js"></script><script defer src="assets/viewer.js"></script>
+<script defer src="assets/hop-comparison.js"></script><script defer src="assets/patrol.js"></script><script defer src="assets/latency.js"></script><script defer src="assets/queries.js"></script><script defer src="assets/viewer.js"></script>
 </head><body data-at="{{.}}">
 <header class="top"><div class="wrap top-inner"><strong class="brand">网巡 <span>NetPatrol</span></strong>离线数据查询</div></header>
 <main class="wrap"><h1>监测数据快照</h1>
@@ -17,7 +17,7 @@
 <button class="button" data-tab="devices">设备</button><button class="button" data-tab="paths">路径</button>
 <button class="button" data-tab="patrol">巡检分析</button><button class="button" data-tab="events">状态记录</button><button class="button" data-tab="tables">数据表与 SQL</button>
 </nav>
-<section id="patrol" hidden data-related-sql="{{relatedPathSQL}}" data-sql="{{patrolSQL}}" data-trace-sql="{{deviceTraceSQL}}">
+<section id="patrol" hidden data-hop-sql="{{hopSamplesSQL}}" data-related-sql="{{relatedPathSQL}}" data-sql="{{patrolSQL}}" data-trace-sql="{{deviceTraceSQL}}">
 <label>区域<select id="patrol-area"></select></label>{{template "patrol-controls"}}</section>
 <h2 id="heading"></h2>
 <form id="filters" class="filters card">
@@ -34,5 +34,6 @@
 <section id="detail" hidden><div class="section-heading"><h2 id="detail-name"></h2><button id="close" class="button">收起详情</button></div>
 <div id="chart"></div><div id="extra"></div></section>
 </section>
+<template id="hop-template">{{template "hop-comparison"}}</template>
 <template id="trend-template">{{template "latency-panel" ""}}</template>
 </main></body></html>{{end}}

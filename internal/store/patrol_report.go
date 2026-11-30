@@ -75,6 +75,35 @@ type DeviceTrace struct {
 	PathSample
 }
 
+// A text cursor preserves SQLite nanosecond precision in both Go and sql.js.
+const HopSamplesSQL = `SELECT CAST(started_ns AS TEXT) AS cursor, sample
+ FROM device_traces WHERE device_id=?1 AND started_ns>=CAST(?2 AS INTEGER)*1000000 AND started_ns<CAST(?3 AS INTEGER)*1000000
+ AND started_ns<CAST(?4 AS INTEGER) ORDER BY started_ns DESC LIMIT ?5`
+
+type HopSample struct {
+	Cursor string          `json:"cursor"`
+	Sample json.RawMessage `json:"sample"`
+}
+
+func (s *Store) HopSamples(ctx context.Context, id, from, to, before int64, limit int) ([]HopSample, error) {
+	rows, err := s.reader.QueryContext(ctx, HopSamplesSQL, id, from, to, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []HopSample{}
+	for rows.Next() {
+		var sample HopSample
+		var raw string
+		if err := rows.Scan(&sample.Cursor, &raw); err != nil {
+			return nil, err
+		}
+		sample.Sample = json.RawMessage(raw)
+		result = append(result, sample)
+	}
+	return result, rows.Err()
+}
+
 const DeviceTraceSQL = `SELECT reason,sample FROM device_traces WHERE device_id=?1 AND started_ns>=?2*1000000 AND started_ns<?3*1000000 ORDER BY started_ns DESC LIMIT 50`
 
 func (s *Store) DeviceTraces(ctx context.Context, id int64, from, to time.Time) ([]DeviceTrace, error) {
