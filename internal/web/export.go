@@ -21,8 +21,9 @@ const csvUTF8BOM = "\xef\xbb\xbf"
 
 var statusHeader = []string{
 	"区域路径", "状态", "状态开始时间", "Ping结果", "Ping失败原因", "Ping RTT(ms)",
-	"TCP结果", "TCP失败原因", "TCP耗时(ms)", "近一小时丢包数", "近一小时发送数",
-	"近一小时丢包率", "实际间隔(秒)", "最后探测时间",
+	"TCP结果", "TCP失败原因", "TCP耗时(ms)", "近一小时Ping失败数", "近一小时Ping发送数",
+	"近一小时Ping失败率", "实际间隔(秒)", "最后探测时间",
+	"近一小时TCP失败数", "近一小时TCP有效探测数", "近一小时TCP探测失败率",
 }
 
 func (app *application) exportDevices(w http.ResponseWriter, r *http.Request) {
@@ -66,10 +67,7 @@ func (app *application) exportDevices(w http.ResponseWriter, r *http.Request) {
 func reportFields(device store.DeviceView) []string {
 	snapshot := device.Snapshot
 	ping, tcp := snapshot.LastRound.Ping, snapshot.LastRound.TCP
-	var loss, interval string
-	if percent, ok := device.Loss.Percent(); ok {
-		loss = fmt.Sprintf("%.2f%%", percent)
-	}
+	var interval string
 	if snapshot.ActualInterval > 0 {
 		interval = strconv.FormatFloat(snapshot.ActualInterval.Seconds(), 'f', 3, 64)
 	}
@@ -77,9 +75,17 @@ func reportFields(device store.DeviceView) []string {
 		safeExcel(device.AreaPath), stateLabel(snapshot.State), csvTime(snapshot.Since),
 		csvOutcome(ping), safeExcel(ping.Detail), csvRTT(ping),
 		csvOutcome(tcp), safeExcel(tcp.Detail), csvRTT(tcp),
-		strconv.Itoa(device.Loss.Lost()), strconv.Itoa(device.Loss.Sent), loss, interval,
+		strconv.Itoa(device.Loss.Lost()), strconv.Itoa(device.Loss.Sent), csvFailureRate(device.Loss), interval,
 		csvTime(snapshot.LastProbeTime()),
+		strconv.Itoa(device.TCPLoss.Lost()), strconv.Itoa(device.TCPLoss.Sent), csvFailureRate(device.TCPLoss),
 	}
+}
+
+func csvFailureRate(loss monitor.Loss) string {
+	if percent, ok := loss.Percent(); ok {
+		return fmt.Sprintf("%.2f%%", percent)
+	}
+	return ""
 }
 
 func csvOutcome(result monitor.Result) string {

@@ -47,10 +47,11 @@ func Handler(db *store.Store, password string, probeErrors []string, discover *d
 	}
 	pages, err := template.New("").Funcs(template.FuncMap{
 		"state": stateLabel, "result": resultLabel, "when": formatTime, "duration": formatDuration,
-		"hopSamplesSQL":  func() string { return store.HopSamplesSQL },
-		"relatedPathSQL": func() string { return store.RelatedPathSQL },
-		"patrolSQL":      func() string { return store.PatrolReportSQL }, "deviceTraceSQL": func() string { return store.DeviceTraceSQL },
-		"age": stateAge, "loss": lossLabel,
+		"hourlyProbeCountsSQL": func() string { return store.HourlyProbeCountsSQL },
+		"hopSamplesSQL":        func() string { return store.HopSamplesSQL },
+		"relatedPathSQL":       func() string { return store.RelatedPathSQL },
+		"patrolSQL":            func() string { return store.PatrolReportSQL }, "deviceTraceSQL": func() string { return store.DeviceTraceSQL },
+		"age": stateAge, "successRate": successRateLabel,
 		"nowMillis": func() int64 { return time.Now().UnixMilli() },
 		"rtt":       func(d time.Duration) string { return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond)) },
 		"linked":    func(networks []netip.Prefix, prefix netip.Prefix) bool { return slices.Contains(networks, prefix) },
@@ -358,9 +359,9 @@ func stateAge(now, since time.Time) string {
 	return max(0, now.Sub(since)).Truncate(time.Second).String()
 }
 
-func lossLabel(loss monitor.Loss) string {
-	if percentage, ok := loss.Percent(); ok {
-		return fmt.Sprintf("丢 %d / 发 %d · %.2f%%", loss.Lost(), loss.Sent, percentage)
+func successRateLabel(samples monitor.Loss) string {
+	if samples.Sent == 0 {
+		return "无数据"
 	}
-	return "无数据"
+	return fmt.Sprintf("%.2f%%", 100*float64(samples.Replies)/float64(samples.Sent))
 }

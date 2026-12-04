@@ -6,7 +6,7 @@
 <style>[hidden]{display:none!important} .top button{margin:.35rem 0} #sql{width:100%;font-family:monospace} #records td{max-width:36rem;overflow-wrap:anywhere;white-space:pre-wrap} #tabs{flex-wrap:wrap} #tabs [aria-pressed=true]{background:var(--accent);color:white}</style>
 <script defer src="assets/sql-wasm-inline.js"></script><script defer src="assets/echarts.min.js"></script>
 <script defer src="assets/hop-comparison.js"></script><script defer src="assets/patrol.js"></script><script defer src="assets/latency.js"></script><script defer src="assets/queries.js"></script><script defer src="assets/viewer.js"></script>
-</head><body data-at="{{.}}">
+</head><body data-at="{{.}}" data-probe-counts="{{hourlyProbeCountsSQL}}">
 <header class="top"><div class="wrap top-inner"><strong class="brand">网巡 <span>NetPatrol</span></strong>离线数据查询</div></header>
 <main class="wrap"><h1>监测数据快照</h1>
 <div class="filters card"><label>选择解压目录中的 netpatrol.db<input type="file" id="file" accept=".db,.sqlite,.sqlite3"></label>

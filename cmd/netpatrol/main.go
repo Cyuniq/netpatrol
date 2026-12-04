@@ -84,13 +84,13 @@ func run(ctx context.Context, ready func()) (runErr error) {
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	snapshot := monitor.NewSnapshot(time.Now())
-	var lossWindow monitor.LossWindow
+	var windows probeWindows
 	for ctx.Err() == nil {
 		round := prober.Probe(ctx, target)
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err := report(encoder, &snapshot, &lossWindow, round); err != nil {
+		if err := report(encoder, &snapshot, &windows, round); err != nil {
 			return err
 		}
 		if *once {
@@ -108,7 +108,7 @@ func run(ctx context.Context, ready func()) (runErr error) {
 		// missing observation and resume at the next slot without replaying it.
 		if now := time.Now(); now.Sub(next) >= snapshot.Interval {
 			missed := monitor.Round{Target: target, CompletedAt: now}
-			if err := report(encoder, &snapshot, &lossWindow, missed); err != nil {
+			if err := report(encoder, &snapshot, &windows, missed); err != nil {
 				return err
 			}
 			remainder := now.Sub(next) % snapshot.Interval
@@ -124,19 +124,31 @@ func run(ctx context.Context, ready func()) (runErr error) {
 	return nil
 }
 
-func report(encoder *json.Encoder, snapshot *monitor.Snapshot, window *monitor.LossWindow, round monitor.Round) error {
+type probeWindows struct {
+	ping, tcp monitor.LossWindow
+}
+
+func report(encoder *json.Encoder, snapshot *monitor.Snapshot, windows *probeWindows, round monitor.Round) error {
 	event := snapshot.Apply(round)
-	window.Record(round)
-	loss := window.At(round.CompletedAt)
+	windows.ping.Record(round)
+	windows.tcp.RecordTCP(round)
+	loss := windows.ping.At(round.CompletedAt)
+	tcp := windows.tcp.At(round.CompletedAt)
 	record := struct {
 		monitor.Snapshot
-		Loss        monitor.Loss   `json:"ping_loss"`
-		Lost        int            `json:"ping_lost"`
-		LossPercent *float64       `json:"ping_loss_percent"`
-		Event       *monitor.Event `json:"event,omitempty"`
-	}{Snapshot: *snapshot, Loss: loss, Lost: loss.Lost(), Event: event}
+		Loss              monitor.Loss   `json:"ping_loss"`
+		Lost              int            `json:"ping_lost"`
+		LossPercent       *float64       `json:"ping_loss_percent"`
+		TCPAttempts       int            `json:"tcp_attempts"`
+		TCPFailed         int            `json:"tcp_failed"`
+		TCPFailurePercent *float64       `json:"tcp_failure_percent"`
+		Event             *monitor.Event `json:"event,omitempty"`
+	}{Snapshot: *snapshot, Loss: loss, Lost: loss.Lost(), TCPAttempts: tcp.Sent, TCPFailed: tcp.Lost(), Event: event}
 	if percent, ok := loss.Percent(); ok {
 		record.LossPercent = &percent
+	}
+	if percent, ok := tcp.Percent(); ok {
+		record.TCPFailurePercent = &percent
 	}
 	return encoder.Encode(record)
 }

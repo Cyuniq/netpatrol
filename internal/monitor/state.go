@@ -172,7 +172,18 @@ func (w *LossWindow) Record(round Round) {
 	if round.EchoSentAt.IsZero() {
 		return
 	}
-	minute := round.EchoSentAt.UTC().Truncate(time.Minute)
+	w.record(round.EchoSentAt, round.Ping.Outcome == Passed)
+}
+
+func (w *LossWindow) RecordTCP(round Round) {
+	switch round.TCP.Outcome {
+	case Passed, Timeout, Refused, Unreachable:
+		w.record(round.CompletedAt, round.TCP.Outcome == Passed)
+	}
+}
+
+func (w *LossWindow) record(at time.Time, passed bool) {
+	minute := at.UTC().Truncate(time.Minute)
 	index := (minute.Unix()/60%60 + 60) % 60
 	bucket := &w.buckets[index]
 	if bucket.minute.After(minute) {
@@ -182,7 +193,7 @@ func (w *LossWindow) Record(round Round) {
 		*bucket = minuteBucket{minute: minute}
 	}
 	bucket.loss.Sent++
-	if round.Ping.Outcome == Passed {
+	if passed {
 		bucket.loss.Replies++
 	}
 }

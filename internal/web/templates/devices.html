@@ -24,17 +24,17 @@
 <div class="section-heading" id="device-list"><h2>设备列表</h2><span class="muted">{{.Trend.Label}} · 每点 {{.Trend.StepLabel}} · <span class="probe-timeout-key">红色底线表示时段内有超时</span></span><span class="muted">刷新于 {{when .Now}}</span></div>
 <nav class="device-pagination" aria-label="设备列表上方分页">{{template "device-pagination" .}}</nav>
 <div class="table-wrap"><table>
-<thead><tr><th>设备</th><th>区域</th><th>IP</th><th>端口</th><th>状态</th><th>Ping 探测</th><th>TCP 探测</th><th>近一小时 Ping 丢包</th><th>持续时间</th><th>最后探测</th><th>操作</th></tr></thead>
+<thead><tr><th>设备</th><th>区域</th><th>IP</th><th>端口</th><th>状态</th><th>Ping 探测</th><th>TCP 探测</th><th>持续时间</th><th>最后探测</th><th>操作</th></tr></thead>
 <tbody>{{range .Rows}}{{$device := .}}<tr>
 <td><a href="/devices/{{.ID}}">{{.Name}}</a><small class="muted">{{.Code}}</small></td><td>{{.AreaName}}</td>
 <td class="mono">{{.Target.IP}}</td><td>{{.Target.Port}}</td><td><span class="status {{.Snapshot.State}}">{{state .Snapshot.State}}</span></td>
-<td class="probe-cell" data-protocol="ping">{{template "probe-result" .Snapshot.LastRound.Ping}}
+<td class="probe-cell" data-protocol="ping">{{template "probe-result" .Snapshot.LastRound.Ping}} · 近1小时成功率 {{successRate .Loss}}
 {{with .PingTrend}}<a class="probe-trend" href="/devices/{{$device.ID}}#latency-history" aria-label="查看 {{$device.Name}} 的 Ping 延迟趋势">{{template "probe-trend-canvas" .}}</a>{{end}}</td>
-<td class="probe-cell" data-protocol="tcp">{{template "probe-result" .Snapshot.LastRound.TCP}}
+<td class="probe-cell" data-protocol="tcp">{{template "probe-result" .Snapshot.LastRound.TCP}} · 近1小时成功率 {{successRate .TCPLoss}}
 {{with .TCPTrend}}<a class="probe-trend" href="/devices/{{$device.ID}}#latency-history" aria-label="查看 {{$device.Name}} 的 TCP 延迟趋势">{{template "probe-trend-canvas" .}}</a>{{end}}</td>
-<td>{{loss .Loss}}</td><td>{{age $.Now .Snapshot.Since}}</td><td>{{when .Snapshot.LastProbeTime}}</td>
+<td>{{age $.Now .Snapshot.Since}}</td><td>{{when .Snapshot.LastProbeTime}}</td>
 <td><div class="actions nowrap"><a href="/devices/{{.ID}}#edit-device" aria-label="修改设备 {{.Name}}">修改</a><a href="/devices/{{.ID}}/delete" class="action-danger" aria-label="删除设备 {{.Name}}">删除</a></div></td>
-</tr>{{else}}<tr><td class="empty" colspan="11">没有匹配的设备</td></tr>{{end}}</tbody></table></div>
+</tr>{{else}}<tr><td class="empty" colspan="10">没有匹配的设备</td></tr>{{end}}</tbody></table></div>
 {{if gt .Pages 1}}<nav class="device-pagination" aria-label="设备列表下方分页">{{template "device-pagination" .}}</nav>{{end}}
 </div>{{end}}
 
@@ -88,9 +88,8 @@
 <div><dt>区域路径</dt><dd>{{if .View.AreaPath}}{{.View.AreaPath}}{{else}}—{{end}}</dd></div>
 <div><dt>状态持续时间</dt><dd>{{age .Now .View.Snapshot.Since}}</dd></div><div><dt>最后探测</dt><dd>{{when .View.Snapshot.LastProbeTime}}</dd></div>
 <div><dt>实际间隔 / 计划间隔</dt><dd>{{duration .View.Snapshot.ActualInterval}} / {{duration .View.Snapshot.Interval}}</dd></div>
-<div><dt>近一小时 Ping 丢包</dt><dd>{{loss .View.Loss}}</dd></div>
-<div><dt>最近一次 Ping</dt><dd>{{template "probe-result" .View.Snapshot.LastRound.Ping}}{{with .View.Snapshot.LastRound.Ping.Detail}}<small>{{.}}</small>{{end}}<small>最近成功 {{when .View.Snapshot.PingLastSuccess}}</small></dd></div>
-<div><dt>最近一次 TCP</dt><dd>{{template "probe-result" .View.Snapshot.LastRound.TCP}}{{with .View.Snapshot.LastRound.TCP.Detail}}<small>{{.}}</small>{{end}}<small>最近成功 {{when .View.Snapshot.TCPLastSuccess}}</small></dd></div>
+<div><dt>最近一次 Ping</dt><dd>{{template "probe-result" .View.Snapshot.LastRound.Ping}} · 近1小时成功率 {{successRate .View.Loss}}{{with .View.Snapshot.LastRound.Ping.Detail}}<small>{{.}}</small>{{end}}<small>最近成功 {{when .View.Snapshot.PingLastSuccess}}</small></dd></div>
+<div><dt>最近一次 TCP</dt><dd>{{template "probe-result" .View.Snapshot.LastRound.TCP}} · 近1小时成功率 {{successRate .View.TCPLoss}}{{with .View.Snapshot.LastRound.TCP.Detail}}<small>{{.}}</small>{{end}}<small>最近成功 {{when .View.Snapshot.TCPLastSuccess}}</small></dd></div>
 </dl></section>
 {{template "latency" (printf "/devices/%d/latency" .ID)}}
 {{template "device-traces" .TracePanel}}

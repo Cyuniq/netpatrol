@@ -23,6 +23,7 @@ type DeviceView struct {
 	AreaPath  string
 	Snapshot  monitor.Snapshot
 	Loss      monitor.Loss
+	TCPLoss   monitor.Loss
 	PingTrend []ProbeTrendMinute
 	TCPTrend  []ProbeTrendMinute
 }
@@ -124,20 +125,28 @@ func (s *Store) VisitDeviceViews(ctx context.Context, filter DeviceFilter, at ti
 	}
 }
 
+// HourlyProbeCountsSQL is shared by the live and offline device views. The two
+// parameters are inclusive Unix minutes. TCP counts belong to the configured endpoint.
+const HourlyProbeCountsSQL = `COALESCE((SELECT SUM(sent) FROM ping_minutes
+    WHERE device_id=d.id AND version=d.version AND minute BETWEEN ?1 AND ?2), 0) AS ping_sent,
+  COALESCE((SELECT SUM(replies) FROM ping_minutes
+    WHERE device_id=d.id AND version=d.version AND minute BETWEEN ?1 AND ?2), 0) AS ping_replies,
+  COALESCE((SELECT SUM(replies+timeouts+failures) FROM device_latency WHERE device_id=d.id
+    AND address=d.address AND port=d.port AND step=60 AND protocol='tcp' AND at BETWEEN ?1*60 AND ?2*60), 0) AS tcp_total,
+  COALESCE((SELECT SUM(replies) FROM device_latency WHERE device_id=d.id
+    AND address=d.address AND port=d.port AND step=60 AND protocol='tcp' AND at BETWEEN ?1*60 AND ?2*60), 0) AS tcp_passed`
+
 func readDeviceViews(ctx context.Context, tx *sql.Tx, where string, args []any, at time.Time, limit, offset int) ([]DeviceView, error) {
 	settings, err := readSettings(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	minute := at.UTC().Truncate(time.Minute).Unix() / 60
-	params := append([]any{minute - 59, minute, minute - 59, minute}, args...)
+	params := append([]any{minute - 59, minute}, args...)
 	params = append(params, limit, offset)
 	rows, err := tx.QueryContext(ctx, `
 		SELECT d.id, d.code, d.name, d.area_id, d.address, d.port, d.enabled, d.version,
-		  a.name, a.path, r.snapshot, `+effectiveState+`,
-		  COALESCE((SELECT SUM(sent) FROM ping_minutes WHERE device_id = d.id AND version = d.version AND minute BETWEEN ? AND ?), 0),
-		  COALESCE((SELECT SUM(replies) FROM ping_minutes WHERE device_id = d.id AND version = d.version AND minute BETWEEN ? AND ?), 0)
-		`+deviceJoin+where+" ORDER BY d.id LIMIT ? OFFSET ?", params...)
+		  a.name, a.path, r.snapshot, `+effectiveState+", "+HourlyProbeCountsSQL+" "+deviceJoin+where+" ORDER BY d.id LIMIT ? OFFSET ?", params...)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +159,7 @@ func readDeviceViews(ctx context.Context, tx *sql.Tx, where string, args []any, 
 		var snapshot sql.NullString
 		var state monitor.State
 		err := rows.Scan(&view.ID, &view.Code, &view.Name, &view.AreaID, &address, &port, &view.Enabled,
-			&view.Version, &view.AreaName, &view.AreaPath, &snapshot, &state, &view.Loss.Sent, &view.Loss.Replies)
+			&view.Version, &view.AreaName, &view.AreaPath, &snapshot, &state, &view.Loss.Sent, &view.Loss.Replies, &view.TCPLoss.Sent, &view.TCPLoss.Replies)
 		if err != nil {
 			return nil, err
 		}

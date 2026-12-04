@@ -3,6 +3,22 @@
   const byId = id => document.getElementById(id);
   const fields = byId("filters").elements;
   const at = Number(document.body.dataset.at);
+  const lastMinute = Math.floor(at / 60000);
+  const hourlyCounts = document.body.dataset.probeCounts;
+  const probeColumns = ["Ping 探测", "TCP 探测"];
+  const probeFields = `json_extract(r.snapshot,'$.last_round') AS last_round, ${hourlyCounts}`;
+  const latestResultJoin = "LEFT JOIN latest_results r ON r.device_id=d.id AND r.version=d.version";
+
+  function probeCells(rawRound, pingSent, pingReplies, tcpTotal, tcpPassed) {
+    const round = JSON.parse(rawRound) || {};
+    function label(result, total, passed) {
+      const status = outcomes[result?.outcome] || "—";
+      const latency = result?.outcome === "passed" ? " · " + ((result.rtt_ns || 0) / 1e6).toFixed(1) + " ms" : "";
+      const rate = Number(total) ? (100 * Number(passed) / Number(total)).toFixed(2) + "%" : "无数据";
+      return status + latency + " · 近1小时成功率 " + rate;
+    }
+    return [label(round.ping, pingSent, pingReplies), label(round.tcp, tcpTotal, tcpPassed)];
+  }
   const states = {healthy:"正常", partial:"部分异常", down:"不可达", unknown:"未知", disabled:"停用"};
   const titles = {devices:"设备", paths:"路径", patrol:"巡检分析", events:"状态记录", tables:"数据表与 SQL"};
   const outcomes = {passed:"通过", timeout:"超时", refused:"连接拒绝", unreachable:"不可达", local_error:"本地异常"};
@@ -69,6 +85,12 @@
     const panel = byId("chart").querySelector(".latency-panel");
     disposeChart = initLatencyPanel(panel, {isPath:path, now:at, live:false,
       read: params => query.trend(path, id, address, interval, params)});
+    if (!path) {
+      const [counts] = query.rows(`SELECT ${probeFields} FROM devices d ${latestResultJoin} WHERE d.id=?`,
+        [lastMinute - 59, lastMinute, id]);
+      byId("chart").prepend(table(probeColumns, [probeCells(counts.last_round, counts.ping_sent, counts.ping_replies,
+        counts.tcp_total, counts.tcp_passed)]));
+    }
     if (!path && query.rows("SELECT 1 FROM sqlite_schema WHERE name='device_traces'").length) {
       const extra = byId("extra");
       const title = document.createElement("h3"); title.textContent="异常路径检测"; extra.append(title);
@@ -145,8 +167,9 @@
       if (tab === "devices") {
         sql = `SELECT d.id AS ID,d.code AS 设备编号,d.name AS 名称,a.name AS 区域,d.address AS IP,d.port AS TCP端口,
           ${deviceState} AS 状态,r.completed_ns/1000000 AS 最后探测,
-          json_extract(r.snapshot,'$.last_round.ping.outcome') AS Ping,json_extract(r.snapshot,'$.last_round.tcp.outcome') AS TCP
-          FROM devices d JOIN areas a ON a.id=d.area_id LEFT JOIN latest_results r ON r.device_id=d.id AND r.version=d.version`;
+          ${probeFields}
+          FROM devices d JOIN areas a ON a.id=d.area_id ${latestResultJoin}`;
+        params.unshift(lastMinute - 59, lastMinute);
         if (fields.area.value) filter("d.area_id=?",Number(fields.area.value));
         if (fields.state.value) filter(deviceState+"=?",fields.state.value);
         order = "d.id";
@@ -167,6 +190,12 @@
     }
     if (filters.length) sql += " WHERE "+filters.map(f=>"("+f+")").join(" AND ");
     const result = query.page(sql+" ORDER BY "+order, params, page, size);
+    if (tab === "devices") {
+      result.columns.splice(-5, 5, ...probeColumns);
+      for (const row of result.rows) {
+        row.push(...probeCells(...row.splice(-5)));
+      }
+    }
     for (const row of result.rows) result.columns.forEach((name,i)=>{
       const value=row[i];
       if (value == null) return;

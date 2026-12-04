@@ -48,6 +48,8 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 		}})
 	}
 	add(-26*time.Hour, monitor.Timeout, monitor.Passed, 4*time.Millisecond)
+	add(-45*time.Minute, monitor.Passed, monitor.LocalError, 0)
+	add(-44*time.Minute, monitor.Passed, monitor.Unreachable, 0)
 	add(-31*time.Minute, monitor.Timeout, monitor.Timeout, 0)
 	add(-5*time.Minute, monitor.Passed, monitor.Refused, 0)
 	add(-4*time.Minute, monitor.Timeout, monitor.Timeout, 0)
@@ -76,6 +78,9 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 		if w.Code != 200 || !strings.Contains(body, `class="status healthy">正常</span>`) ||
 			!strings.Contains(body, `/devices/1#latency-history`) {
 			t.Fatalf("fragment=%v status=%d, device or trend link missing", fragment, w.Code)
+		}
+		if !strings.Contains(body, "超时</span> · 近1小时成功率 55.56%") || !strings.Contains(body, "通过 · 5.0 ms</span> · 近1小时成功率 37.50%") || strings.Contains(body, "失败率</th>") {
+			t.Fatal("expected each probe result followed by its hourly success rate")
 		}
 		matches := pattern.FindAllStringSubmatch(body, -1)
 		if len(matches) != 2 || matches[0][1] != "ping" || matches[1][1] != "tcp" {
@@ -118,6 +123,9 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 		!strings.Contains(body, `/devices?area=1&amp;state=healthy&amp;trend=7d`) ||
 		!strings.Contains(body, "每点 4 小时") {
 		t.Fatal("the page did not retain the selected long range in its controls and refresh links")
+	}
+	if !strings.Contains(body, "超时</span> · 近1小时成功率 55.56%") || !strings.Contains(body, "通过 · 5.0 ms</span> · 近1小时成功率 37.50%") || strings.Contains(body, "失败率</th>") {
+		t.Fatal("expected each probe result followed by its hourly success rate")
 	}
 	matches := pattern.FindAllStringSubmatch(body, -1)
 	if len(matches) != 2 || matches[1][1] != "tcp" {
