@@ -6,7 +6,7 @@
 <label>区域<select name="area"><option value="">全部区域</option>{{range .Areas}}<option value="{{.ID}}" {{if eq .ID $.Filter.AreaID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 <label>状态<select name="state"><option value="">全部状态</option>{{range .States}}<option value="{{.}}" {{if eq . $.Filter.State}}selected{{end}}>{{state .}}</option>{{end}}</select></label>
 <label class="grow">关键字<input type="search" name="q" value="{{.Filter.Keyword}}" placeholder="设备名称、编号或 IP"></label>
-{{if .TrendKey}}<input type="hidden" name="trend" value="{{.TrendKey}}">{{end}}
+{{template "device-period-fields" .}}
 <button class="button" type="submit">筛选</button><a class="button" href="{{.Clear}}">清除</a>
 </form>
 {{if .Path}}<p class="path"><strong>区域路径</strong> {{.Path}}</p>{{end}}
@@ -22,23 +22,27 @@
 {{if .ProbeErrors}}<div class="notice"><strong>ICMP 套接字异常</strong>{{range .ProbeErrors}}<div>{{.}}</div>{{end}}</div>{{end}}
 <h2>区域状态</h2>{{template "area-counts" .}}
 <div class="section-heading" id="device-list"><h2>设备列表</h2>
+<a href="{{.PatrolLink}}">按时段或时间点查离线设备</a>
 <form method="get" action="/devices#device-list" class="device-range">
 {{template "device-filter-fields" .}}
 <input type="hidden" name="page_size" value="{{.PageSize}}">
-<label>统计时长<select name="trend">{{range .TrendRanges}}<option value="{{.Key}}" {{if eq .Key $.Trend.Key}}selected{{end}}>{{.Label}}</option>{{end}}<option value="custom" {{if .CustomHours}}selected{{end}}>自定义时长</option></select></label>
-<label data-custom {{if not .CustomHours}}hidden{{end}}>小时数<input type="number" name="hours" min="1" max="720" required value="{{if .CustomHours}}{{.CustomHours}}{{else}}48{{end}}"></label>
-<button class="button" type="submit" data-apply {{if not .CustomHours}}hidden{{end}}>应用</button><noscript><button class="button">应用</button></noscript>
+<label>统计时长<select name="trend">{{range .TrendRanges}}<option value="{{.Key}}" {{if eq .Key $.Trend.Key}}selected{{end}}>{{.Label}}</option>{{end}}<option value="custom" {{if .CustomHours}}selected{{end}}>自定义时长</option><option value="fixed" {{if eq .TrendKey "fixed"}}selected{{end}}>固定起止时间</option></select></label>
+<label data-custom {{if not .CustomHours}}hidden{{end}}>小时数<input type="number" name="hours" min="1" max="720" required value="{{if .CustomHours}}{{.CustomHours}}{{else}}48{{end}}" {{if not .CustomHours}}disabled{{end}}></label>
+<label data-fixed {{if ne .TrendKey "fixed"}}hidden{{end}}>开始时间<input type="datetime-local" name="from" value="{{.RangeFrom}}" required {{if ne .TrendKey "fixed"}}disabled{{end}}></label>
+<label data-fixed {{if ne .TrendKey "fixed"}}hidden{{end}}>结束时间<input type="datetime-local" name="to" value="{{.RangeTo}}" required {{if ne .TrendKey "fixed"}}disabled{{end}}></label>
+<span class="muted" data-fixed {{if ne .TrendKey "fixed"}}hidden{{end}}>服务器时间 {{.Now.Format "-07:00"}} · 24 小时前的边界请选择整点</span>
+<button class="button" type="submit" data-apply {{if and (not .CustomHours) (ne .TrendKey "fixed")}}hidden{{end}}>应用</button><noscript><button class="button">应用</button></noscript>
 </form><span class="muted">统计截至 {{when .RateEnd}} · 每点 {{.Trend.StepLabel}} · <span class="probe-timeout-key">红色底线表示超时</span></span></div>
 <nav class="device-pagination" aria-label="设备列表上方分页">{{template "device-pagination" .}}</nav>
 <div class="table-wrap"><table>
-<thead><tr><th>设备</th><th>区域</th><th>IP</th><th>端口</th><th>状态</th><th>Ping 探测<small title="{{.Fleet.PingPassed}} / {{.Fleet.PingTotal}}">全部设备 {{ratePercent .Fleet.PingPassed .Fleet.PingTotal}}</small></th><th>TCP 探测<small title="{{.Fleet.TCPPassed}} / {{.Fleet.TCPTotal}}">全部设备 {{ratePercent .Fleet.TCPPassed .Fleet.TCPTotal}}</small></th><th>持续时间</th><th>最后探测</th><th>操作</th></tr></thead>
+<thead><tr><th>设备</th><th>区域</th><th>IP</th><th>端口</th><th>当前状态</th><th>Ping 探测<small title="{{.Fleet.PingPassed}} / {{.Fleet.PingTotal}}">全部设备 {{ratePercent .Fleet.PingPassed .Fleet.PingTotal}}</small></th><th>TCP 探测<small title="{{.Fleet.TCPPassed}} / {{.Fleet.TCPTotal}}">全部设备 {{ratePercent .Fleet.TCPPassed .Fleet.TCPTotal}}</small></th><th>持续时间</th><th>最后探测</th><th>操作</th></tr></thead>
 <tbody>{{range .Rows}}{{$device := .}}<tr>
 <td><a href="/devices/{{.ID}}">{{.Name}}</a><small class="muted">{{.Code}}</small></td><td>{{.AreaName}}</td>
 <td class="mono">{{.Target.IP}}</td><td>{{.Target.Port}}</td><td><span class="status {{.Snapshot.State}}">{{state .Snapshot.State}}</span></td>
 {{$rates := index $.Rates .ID}}<td class="probe-cell" data-protocol="ping"><strong title="成功 / 有效：{{$rates.PingPassed}} / {{$rates.PingTotal}}">成功率 {{ratePercent $rates.PingPassed $rates.PingTotal}}</strong><small>最近 {{template "probe-result" .Snapshot.LastRound.Ping}}</small>
-{{with .PingTrend}}<a class="probe-trend" href="/devices/{{$device.ID}}#latency-history" aria-label="查看 {{$device.Name}} 的 Ping 延迟趋势">{{template "probe-trend-canvas" .}}</a>{{end}}</td>
+{{with .PingTrend}}<a class="probe-trend" href="{{$.TrendLink $device.ID}}" aria-label="查看 {{$device.Name}} 的 Ping 延迟趋势">{{template "probe-trend-canvas" .}}</a>{{end}}</td>
 <td class="probe-cell" data-protocol="tcp"><strong title="成功 / 有效：{{$rates.TCPPassed}} / {{$rates.TCPTotal}}">成功率 {{ratePercent $rates.TCPPassed $rates.TCPTotal}}</strong><small>最近 {{template "probe-result" .Snapshot.LastRound.TCP}}</small>
-{{with .TCPTrend}}<a class="probe-trend" href="/devices/{{$device.ID}}#latency-history" aria-label="查看 {{$device.Name}} 的 TCP 延迟趋势">{{template "probe-trend-canvas" .}}</a>{{end}}</td>
+{{with .TCPTrend}}<a class="probe-trend" href="{{$.TrendLink $device.ID}}" aria-label="查看 {{$device.Name}} 的 TCP 延迟趋势">{{template "probe-trend-canvas" .}}</a>{{end}}</td>
 <td>{{age $.Now .Snapshot.Since}}</td><td>{{when .Snapshot.LastProbeTime}}</td>
 <td><div class="actions nowrap"><a href="/devices/{{.ID}}#edit-device" aria-label="修改设备 {{.Name}}">修改</a><a href="/devices/{{.ID}}/delete" class="action-danger" aria-label="删除设备 {{.Name}}">删除</a></div></td>
 </tr>{{else}}<tr><td class="empty" colspan="10">没有匹配的设备</td></tr>{{end}}</tbody></table></div>
@@ -77,7 +81,11 @@
 
 {{define "device-pagination-filter"}}
 {{template "device-filter-fields" .}}
+{{template "device-period-fields" .}}
+{{end}}
+{{define "device-period-fields"}}
 {{if .TrendKey}}<input type="hidden" name="trend" value="{{.TrendKey}}">{{end}}
+{{if eq .TrendKey "fixed"}}<input type="hidden" name="from" value="{{.RangeFrom}}"><input type="hidden" name="to" value="{{.RangeTo}}">{{end}}
 {{end}}
 {{define "device-filter-fields"}}
 {{if .Filter.AreaID}}<input type="hidden" name="area" value="{{.Filter.AreaID}}">{{end}}

@@ -9,13 +9,15 @@ import (
 // current address across port changes. TCP belongs to the current endpoint.
 // Use hour rollups for complete hours, with minute data only for the two
 // partial hours. The intervals are disjoint even for a sub-hour window.
-const ProbeRatesSQL = `WITH bounds AS (
+const probeRangesSQL = `WITH bounds AS (
   SELECT (?2+3599)/3600*3600 AS first_hour, ?3/3600*3600 AS last_hour
 ), ranges(step,lo,hi) AS (
   SELECT 3600, first_hour, last_hour FROM bounds
   UNION ALL SELECT 60, ?2, MIN(?3,first_hour) FROM bounds WHERE ?1=60
   UNION ALL SELECT 60, MAX(first_hour,last_hour), ?3 FROM bounds WHERE ?1=60
-)
+)`
+
+const ProbeRatesSQL = probeRangesSQL + `
 SELECT d.id, d.name, d.address, d.port,
   COALESCE(SUM(h.replies) FILTER (WHERE h.protocol='ping'),0) AS ping_passed,
   COALESCE(SUM(h.replies+h.timeouts+h.failures) FILTER (WHERE h.protocol='ping'),0) AS ping_total,
@@ -53,7 +55,11 @@ func probeRateWindow(now time.Time, duration time.Duration) (step, from, end int
 }
 
 func (s *Store) ProbeRates(ctx context.Context, now time.Time, duration time.Duration) (ProbeRateReport, error) {
-	step, from, end := probeRateWindow(now, duration)
+	return s.WindowProbeRates(ctx, now, ProbeTrendWindow{Duration: duration})
+}
+
+func (s *Store) WindowProbeRates(ctx context.Context, now time.Time, window ProbeTrendWindow) (ProbeRateReport, error) {
+	step, from, end := window.bounds(now)
 	report := ProbeRateReport{From: from, To: end, Rows: []ProbeRateRow{}}
 	rows, err := s.reader.QueryContext(ctx, ProbeRatesSQL, step, report.From, end)
 	if err != nil {

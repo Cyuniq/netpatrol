@@ -11,10 +11,22 @@
   const rate = (passed, total) => total ? (100 * passed / total).toFixed(2) + "%" : "无数据";
 
   function periodRates() {
-    const minutes = fields.period.value === "custom" ? Number(fields.hours.value)*60 : Number(fields.period.value);
-    const step = minutes > 1440 ? 3600 : 60;
-    const end = Math.floor(at / (1000 * step)) * step;
-    const rows = query.rows(byId("period-label").dataset.sql, [step, end - minutes*60, end]);
+    let step, start, end;
+    if (fields.period.value === "fixed") {
+      start = Date.parse(fields.rateFrom.value)/1000;
+      end = Date.parse(fields.rateTo.value)/1000;
+      if (!(start < end && end <= at/1000 && start >= Math.floor(at/3600000)*3600-30*86400 && end-start<=30*86400))
+        throw new Error("请选择快照前 30 天内的有效起止时间。");
+      if ([start,end].some(edge => edge < (lastMinute-1440)*60 && edge%3600 !== 0))
+        throw new Error("超过 24 小时的探测数据仅保留小时汇总，请将较早的时间边界选在整点。查询该时刻的离线设备可使用巡检分析。");
+      step = 60;
+    } else {
+      const minutes = fields.period.value === "custom" ? Number(fields.hours.value)*60 : Number(fields.period.value);
+      step = minutes > 1440 ? 3600 : 60;
+      end = Math.floor(at / (1000 * step)) * step;
+      start = end - minutes*60;
+    }
+    const rows = query.rows(byId("period-label").dataset.sql, [step, start, end]);
     const devices = new Map();
     let pingPassed=0, pingTotal=0, tcpPassed=0, tcpTotal=0;
     for (const row of rows) {
@@ -101,7 +113,7 @@
     byId("detail").hidden = false;
     byId("chart").append(byId("trend-template").content.cloneNode(true));
     const panel = byId("chart").querySelector(".latency-panel");
-    disposeChart = initLatencyPanel(panel, {isPath:path, now:at, live:false,
+    disposeChart = initLatencyPanel(panel, {isPath:path, now:at, live:false, from, to,
       read: params => query.trend(path, id, address, interval, params)});
     if (!path) {
       const [counts] = query.rows(`SELECT ${probeFields} FROM devices d ${latestResultJoin} WHERE d.id=?`,
@@ -236,6 +248,10 @@
     try {
       const data=records();
       let action=["devices","paths"].includes(tab)?showDetail:null;
+      if(tab==="devices" && fields.period.value==="fixed"){
+        const from=Date.parse(fields.rateFrom.value), to=Date.parse(fields.rateTo.value);
+        action=row=>showDetail(row,from,to);
+      }
       if(tab==="events") {
         const ids=new Map(data.rows.map(row=>[row,Number(row.pop())]));
         data.columns.pop();
@@ -262,7 +278,7 @@
       button.setAttribute("aria-pressed",String(button.dataset.tab===tab));
     byId("heading").textContent=titles[tab];
     byId("period-label").hidden=tab!=="devices";
-    byId("hours-label").hidden=fields.hours.disabled=tab!=="devices" || fields.period.value!=="custom";
+    showPeriodFields();
     const analysis = tab==="patrol";
     byId("patrol").hidden=!analysis;
     byId("heading").hidden=analysis;
@@ -295,6 +311,9 @@
       db.run("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON");
       query=new OfflineQueries(db,at);
       fields.period.value = "1440";
+      for(const [field,time] of [[fields.rateFrom,at-3600000],[fields.rateTo,at]]){
+        field.value=new Date(time-new Date(time).getTimezoneOffset()*60000).toISOString().slice(0,16);
+      }
       const areas=query.rows("SELECT id,name FROM areas UNION SELECT area_id,area_name FROM state_events ORDER BY name");
       fields.area.replaceChildren(new Option("全部区域",""),...areas.map(a=>new Option(a.name,a.id)));
       byId("patrol-area").replaceChildren(new Option("全部区域","0"),...areas.map(a=>new Option(a.name,a.id)));
@@ -315,10 +334,16 @@
     } finally { picker.disabled=false; picker.value=""; }
   };
   fields.state.replaceChildren(new Option("全部状态",""), ...Object.entries(states).map(([v,s])=>new Option(s,v)));
+  function showPeriodFields(){
+    byId("hours-label").hidden=fields.hours.disabled=tab!=="devices" || fields.period.value!=="custom";
+    const fixed=tab==="devices" && fields.period.value==="fixed";
+    for(const input of [fields.rateFrom,fields.rateTo])input.parentElement.hidden=input.disabled=!fixed;
+    byId("filters").querySelector("[data-fixed-hint]").hidden=!fixed;
+  }
   fields.period.onchange=()=>{
-    const custom=fields.period.value==="custom";
-    byId("hours-label").hidden=fields.hours.disabled=!custom;
-    if(custom) fields.hours.focus();
+    showPeriodFields();
+    if(fields.period.value==="custom") fields.hours.focus();
+    else if(fields.period.value==="fixed") fields.rateFrom.focus();
     else {page=0; render();}
   };
   for (const button of byId("tabs").querySelectorAll("button")) button.onclick=()=>selectTab(button.dataset.tab);

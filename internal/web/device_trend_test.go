@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,6 +64,15 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 	handler, err := Handler(db, "", nil, nil, nil, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Only the -5 and -4 minute rounds fall inside this historical interval.
+	fixed := url.Values{"trend": {"fixed"}, "from": {now.Add(-5 * time.Minute).Format(dateMinute)}, "to": {now.Add(-3 * time.Minute).Format(dateMinute)}}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/devices?"+fixed.Encode(), nil))
+	for _, want := range []string{"成功率 50.00%</strong>", "成功率 0.00%</strong>", `value="fixed" selected`, html.EscapeString("/devices?" + fixed.Encode())} {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("historical window missing %q (status %d)", want, rec.Code)
+		}
 	}
 	pattern := regexp.MustCompile(`(?s)data-protocol="(ping|tcp)">.*?data-probe-trend="([^"]+)"`)
 	wantTimeouts := map[string]int{"ping": 3, "tcp": 2}

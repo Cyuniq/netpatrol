@@ -1,9 +1,11 @@
-function initLatencyPanel(panel, {isPath, now, read, live}) {
+function initLatencyPanel(panel, {isPath, now, read, live, from, to}) {
   const form = panel.querySelector("form");
   const fields = form.elements;
   const chartHost = panel.querySelector(".latency-chart");
   const summary = panel.querySelector("[data-summary]");
   const errorBox = panel.querySelector("[data-error]");
+  const failureTotals = panel.querySelector(".failure-totals");
+  chartHost.classList.toggle("device-latency-chart", !isPath);
   const minute = 60000;
   const maxRange = 30 * 24 * 60 * minute;
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -91,6 +93,26 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
     return `${latency}\n${details.join(" · ")}`;
   }
 
+  function showFailureTotals(series) {
+    failureTotals.replaceChildren();
+    for (const {name, points} of series) {
+      let failed = 0, replied = 0;
+      for (const point of points) {
+        failed += (point.timeouts || 0) + (point.failures || 0);
+        replied += point.replies;
+      }
+      const total = failed + replied;
+      const badge = document.createElement("div"), value = document.createElement("strong");
+      const percentage = total ? 100 * failed / total : 0;
+      value.textContent = total ? (percentage > 0 && percentage < 0.01 ? "<0.01%" : percentage.toFixed(2) + "%") : "无数据";
+      badge.classList.toggle("has-failures", failed > 0);
+      badge.append(name + " 失败率 ", value);
+      if (total) badge.append(" · " + failed + " / " + total + " 次");
+      failureTotals.append(badge);
+    }
+    failureTotals.hidden = false;
+  }
+
   function draw(data, selected, resetZoom) {
     const populated = data.series.some(series => series.points.length > 0);
     const resolution = data.step >= 3600 ? `${data.step / 3600} 小时` : `${data.step / 60} 分钟`;
@@ -99,6 +121,7 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
       ? `${span} · 每点 ${resolution} · 折线为平均值，阴影为最小至最大值`
       : `${span} · 此时段没有延迟历史`;
     chartHost.hidden = !populated;
+    if (!isPath) showFailureTotals(data.series);
     if (!populated) {
       chart?.clear();
       return;
@@ -122,8 +145,8 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
           areaStyle: {color, opacity: 0.17}},
         {...line, name, data: points.map(point => point?.rtt?.[1] ?? null), symbolSize: 4,
           lineStyle: {width: 2, color}, itemStyle: {color}},
-        {type: "bar", name, xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 9,
-          data: points.map(point => quality(point, target)), itemStyle: {color, opacity: 0.7}},
+        {type: "bar", name, xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: isPath ? 9 : 18,
+          data: points.map(point => quality(point, target)), itemStyle: {color, opacity: isPath ? 0.7 : 1}},
       );
     });
     const rangeAxis = {
@@ -136,8 +159,8 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
       animation: false,
       legend: {top: 0, data: data.series.map(item => item.name), selectedMode: false},
       grid: [
-        {left: 56, right: 20, top: 60, bottom: 171},
-        {left: 56, right: 20, bottom: 72, height: 59},
+        {left: 64, right: 20, top: 60, bottom: isPath ? 171 : 252},
+        {left: 64, right: 20, bottom: 72, height: isPath ? 59 : 140},
       ],
       xAxis: [
         {...rangeAxis, gridIndex: 0, axisLabel: {show: false}},
@@ -202,6 +225,7 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
     errorBox.hidden = true;
     if (resetZoom) {
       summary.textContent = "正在查询延迟历史…";
+      failureTotals.hidden = true;
       chartHost.hidden = true;
     }
     try {
@@ -238,6 +262,11 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
   }
   fields.from.value = localInput(now - 60 * minute);
   fields.to.value = localInput(now);
+  if (from > 0 && to > from && to <= now && to-from <= maxRange && from%minute === 0 && to%minute === 0) {
+    fields.range.value = "fixed";
+    fields.from.value = localInput(from);
+    fields.to.value = localInput(to);
+  }
   form.querySelector("[data-hop]").hidden = !isPath;
   form.hidden = false;
   showFields();
@@ -274,8 +303,10 @@ function initLatencyPanel(panel, {isPath, now, read, live}) {
 (() => {
   const panel = document.querySelector("#latency-history[data-url]");
   if (!panel) return;
+  const query = new URLSearchParams(location.search);
   initLatencyPanel(panel, {
     isPath: panel.dataset.url.startsWith("/paths/"), now: Number(panel.dataset.serverNow), live: true,
+    from: Number(query.get("from")), to: Number(query.get("to")),
     async read(query, signal) {
       const response = await fetch(`${panel.dataset.url}?${query}`, {signal});
       if (response.status === 400) throw new Error((await response.text()).trim());

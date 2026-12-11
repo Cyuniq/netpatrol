@@ -38,11 +38,27 @@ function initPatrol(snapshotTime, read, openDevice) {
   }
   function device(row) {
     const name=row.name+" · "+row.code;
-    if(openDevice) return action(name,()=>openDevice(row.device,from,to));
+    const start=from===to ? row.start : from, end=from===to ? row.finish : to;
+    if(openDevice) return action(name,()=>openDevice(row.device,end>start?start:0,end>start?end:0));
     const link=document.createElement("a");
-    link.href="/devices/"+row.device+"?"+new URLSearchParams({from,to})+"#device-traces";
+    link.href="/devices/"+row.device+(end>start?"?"+new URLSearchParams({from:start,to:end})+"#device-traces":"");
     link.textContent=name;
     return link;
+  }
+  function renderPoint(){
+    const devices=new Map();
+    for(const row of rows){
+      if(row.state || !devices.has(row.device))devices.set(row.device,row);
+    }
+    const counts={healthy:0,partial:0,down:0,unknown:0};
+    const all=[...devices.values()];
+    for(const row of all)counts[row.state || "unknown"]++;
+    el("patrol-status").textContent=stamp(from)+" · 共 "+all.length+" 台 · 离线 "+counts.down+
+      " 台 · 部分异常 "+counts.partial+" 台 · 正常 "+counts.healthy+" 台 · 无数据 "+counts.unknown+" 台";
+    const selected=el("point-state").value;
+    table("point-devices",["设备","当时状态","该状态首次观测"],all.filter(row=>!selected || (row.state || "unknown")===selected),
+      row=>[device(row),labels[row.state || "unknown"],row.state?stamp(row.start):"—"]);
+    el("patrol-point").hidden=false;
   }
   function showArea(row) {
     return action("同期区域",()=>{
@@ -156,34 +172,59 @@ function initPatrol(snapshotTime, read, openDevice) {
       union+=Math.max(0,b-Math.max(unionEnd,a));unionEnd=Math.max(unionEnd,b);
       deviceTime+=elapsed;
     }
-    el("patrol-status").textContent=all.length+" 台设备 · "+all.filter(d=>d.affected).length+" 台出现异常 · "+
+    const offline=all.filter(d=>d.spans.some(s=>s.state==="down")).length;
+    el("patrol-status").textContent=all.length+" 台设备 · "+offline+" 台曾离线 · "+all.filter(d=>d.affected).length+" 台出现异常 · "+
       incidents.length+" 个异常时段 · 有设备不可达 "+duration(union)+" · 各设备不可达时长合计 "+duration(deviceTime);
     el("patrol-content").hidden=false;
   }
   async function refresh(){
     const generation=++request;
-    el("patrol-content").hidden=true;
-    const a=Date.parse(range.elements.from.value),b=Date.parse(range.elements.to.value);
-    if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a || b>now()+1000 || b-a>180*86400000){
+    el("patrol-content").hidden=el("patrol-point").hidden=true;
+    const point=range.elements.mode.value==="point";
+    const a=Date.parse((point?range.elements.at:range.elements.from).value);
+    const b=point?a:Date.parse(range.elements.to.value);
+    if(point && (!Number.isFinite(a) || a<=0 || a>now())){
+      el("patrol-status").textContent="请选择不晚于当前数据时间的有效时间点。";return;
+    }
+    if(!point && (!Number.isFinite(a)||!Number.isFinite(b)||b<=a || b>now()+1000 || b-a>180*86400000)){
       el("patrol-status").textContent="请选择 180 天以内且不晚于当前数据时间的有效时段。";return;
     }
     el("patrol-status").textContent="正在查询…";
     try {
       const result=await read(a,b,Number(area.value));
       if(generation!==request)return;
-      rows=result;from=a;to=b;pages.clear();render();
+      rows=result;from=a;to=b;pages.clear();
+      if(point)renderPoint();else render();
     }catch(ex){if(generation===request)el("patrol-status").textContent="查询失败 · "+ex.message;}
   }
   range.onsubmit=e=>{e.preventDefault();refresh();};
   area.onchange=refresh;
+  function showMode(){
+    const point=range.elements.mode.value==="point";
+    for(const input of [range.elements.at,range.elements.from,range.elements.to]){
+      input.disabled=input.parentElement.hidden=point!==(input===range.elements.at);
+    }
+    for(const button of range.querySelectorAll("[data-period]"))button.hidden=point;
+  }
+  range.elements.mode.onchange=()=>{showMode();refresh();};
+  el("point-state").onchange=()=>{pages.delete("point-devices");renderPoint();};
   for(const button of range.querySelectorAll("[data-period]"))button.onclick=()=>{period(button.dataset.period);refresh();};
   el("affected-only").onchange=()=>{pages.delete("patrol-timeline");render();};
   period("day");
+  if (!snapshotTime) {
+    const params=new URLSearchParams(location.search);
+    const a=Number(params.get("from")), b=Number(params.get("to"));
+    if (a>0 && b>a && b<=now() && b-a<=180*86400000) setRange(a,b);
+  }
+  range.elements.mode.value="range";
+  range.elements.at.value=range.elements.to.value;
+  el("point-state").value="down";
+  showMode();
   return {refresh};
 }
 if(document.getElementById("patrol")?.dataset.now){
   const patrol=initPatrol(0,async(from,to,area)=>{
-    const res=await fetch("/patrol/data?"+new URLSearchParams({from,to,area}));
+    const res=await fetch("/patrol/data?"+new URLSearchParams(from===to?{at:from,area}:{from,to,area}));
     if(!res.ok)throw Error(await res.text());
     return res.json();
   });

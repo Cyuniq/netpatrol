@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,6 +189,21 @@ func TestPatrolEpisodesAndAutomaticTraces(t *testing.T) {
 	}
 	if len(down) != 2 || down[0].Start != at(20).UnixMilli() || down[0].Finish != at(80).UnixMilli() || down[0].Ending != "partial" || down[1].Finish != at(160).UnixMilli() || down[1].Ending != "gap" {
 		t.Fatalf("down spans=%+v", down)
+	}
+	for sec, want := range map[int]string{19: "healthy", 20: "down", 79: "down", 80: "partial", 149: "", 160: "down", 161: ""} {
+		rows, err := db.PatrolReport(ctx, at(sec), at(sec), at(200), area)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var observed []string
+		for _, row := range rows {
+			if row.State != "" {
+				observed = append(observed, row.State)
+			}
+		}
+		if len(observed) > 1 || strings.Join(observed, "") != want {
+			t.Errorf("state at %d = %v, want %q", sec, observed, want)
+		}
 	}
 	traces, err := db.DeviceTraces(ctx, id, at(0), at(90))
 	if err != nil || len(traces) != 2 || !traces[1].Result.Reached {

@@ -94,6 +94,33 @@ func TestDeviceLatencyAggregatesAcceptedObservationsAndRetainsHours(t *testing.T
 	if row.PingPassed != 2 || row.PingTotal != 2 || row.TCPTotal != 0 {
 		t.Fatalf("weekly success after pruning and port edit: %+v", row)
 	}
+
+	// The old hour is still available after pruning. Only the first minute
+	// of the recent hour belongs to this fixed window.
+	recent := one
+	recent.Version = 2
+	recent.Round.Target.Port = 80
+	recent.Round.CompletedAt = after
+	excluded := recent
+	excluded.Round.CompletedAt = after.Add(time.Minute)
+	excluded.Round.Ping.Outcome = monitor.Timeout
+	if err := db.Record(ctx, []Observation{recent, excluded}); err != nil {
+		t.Fatal(err)
+	}
+	end := excluded.Round.CompletedAt
+	fixed := ProbeTrendWindow{End: end, Duration: end.Sub(start), Step: 4 * time.Hour}
+	rates, err = db.WindowProbeRates(ctx, end.Add(time.Hour), fixed)
+	if err != nil || len(rates.Rows) != 1 || rates.Rows[0].PingPassed != 3 || rates.Rows[0].PingTotal != 3 {
+		t.Fatalf("fixed window across minute retention: %+v (%v)", rates, err)
+	}
+	list, _, err := db.DeviceList(ctx, DeviceFilter{}, end.Add(time.Hour), 50, 0, fixed)
+	if err != nil || len(list) != 1 || len(list[0].PingTrend) != 7 || list[0].PingTrend[6].RTTMillis == nil || list[0].PingTrend[6].Timeout {
+		t.Fatalf("last partial chart bucket: %+v (%v)", list, err)
+	}
+	curves, _, err = db.DeviceLatency(ctx, id, LatencyWindow{From: start, To: end}, end.Add(time.Hour))
+	if err != nil || len(curves[0].Points) != 2 || curves[0].Points[1].Replies != 1 || curves[0].Points[1].Timeouts != 0 {
+		t.Fatalf("detail window: %+v (%v)", curves, err)
+	}
 }
 
 func TestDeviceTrendContinuesAcrossPortChanges(t *testing.T) {

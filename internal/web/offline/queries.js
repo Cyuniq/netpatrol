@@ -48,13 +48,10 @@ class OfflineQueries {
 
   deviceTrend(id, address, period, source) {
     const {from, to, step} = period;
-    const rows = this.rows(`SELECT at / ? * ? AS bucket, protocol,
-      CASE WHEN protocol='tcp' THEN port ELSE 0 END AS service,
-      sum(replies) r, sum(timeouts) t, sum(failures) f, sum(errors) e,
-      sum(total_ns) sum, min(min_ns) min, max(max_ns) max
-      FROM device_latency WHERE device_id=? AND address=? AND step=? AND at>=? AND at<?
-      GROUP BY bucket,protocol,service ORDER BY bucket,service`,
-      [step,step,id,address,source,Math.floor(from/(source*1000))*source,Math.ceil(to/1000)]);
+    const start=Math.floor(from/(source*1000))*source, end=Math.ceil(to/1000);
+    const hour=Math.floor(end/3600)*3600, fineFrom=Math.floor((this.at-86400000)/60000)*60;
+    const split=source===3600 && hour>=fineFrom ? hour : end;
+    const rows=this.rows(document.body.dataset.deviceLatency,[source,start,split,end,step,id,address]);
     const ping = [], tcp = [];
     for (const row of rows) {
       const at = row.bucket * 1000;

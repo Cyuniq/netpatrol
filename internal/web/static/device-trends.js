@@ -43,16 +43,26 @@
     if (event.target.matches(".device-range select")) {
       const form = event.target.form;
       const custom = event.target.value === "custom";
-      form.querySelector("[data-custom]").hidden = form.querySelector("[data-apply]").hidden = !custom;
+      const fixed = event.target.value === "fixed";
+      form.dataset.editing = "true";
+      form.querySelector("[data-custom]").hidden = !custom;
+      form.querySelector("[data-apply]").hidden = !(custom || fixed);
+      for (const field of form.querySelectorAll("[data-fixed]")) field.hidden = !fixed;
+      form.elements.from.disabled = form.elements.to.disabled = !fixed;
       form.elements.hours.disabled = !custom;
       if (custom) form.elements.hours.focus();
+      else if (fixed) form.elements.from.focus();
       else form.requestSubmit();
     }
     if (event.target.matches(".device-page-size")) event.target.form.requestSubmit();
   });
+  document.addEventListener("input", event => {
+    if (event.target.form?.matches(".device-range")) event.target.form.dataset.editing = "true";
+  });
   document.addEventListener("htmx:beforeSwap", event => {
     if (event.detail.target.id === "device-results" &&
-        document.activeElement?.closest(".device-pagination, .device-range")) {
+        (document.activeElement?.closest(".device-pagination, .device-range") ||
+         event.detail.target.querySelector(".device-range[data-editing]"))) {
       event.detail.shouldSwap = false;
     }
   });

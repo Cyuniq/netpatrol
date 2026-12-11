@@ -106,6 +106,18 @@ func recordDeviceLatency(ctx context.Context, tx *sql.Tx, observation Observatio
 	return err
 }
 
+// DeviceLatencySQL also powers the offline charts. The final range uses
+// minute samples when a long historical query ends inside a recent hour.
+const DeviceLatencySQL = `WITH ranges(step,lo,hi) AS (
+	VALUES (?1,?2,?3),(60,?3,?4)
+)
+SELECT protocol, at / ?5 * ?5 AS bucket, CASE WHEN protocol = 'tcp' THEN port ELSE 0 END AS service,
+	SUM(replies) AS r, SUM(timeouts) AS t, SUM(failures) AS f, SUM(errors) AS e,
+	SUM(total_ns) AS sum, COALESCE(MIN(min_ns),0) AS min, COALESCE(MAX(max_ns),0) AS max
+FROM ranges w CROSS JOIN device_latency h
+WHERE device_id=?6 AND address=?7 AND h.step=w.step AND at>=w.lo AND at<w.hi
+GROUP BY protocol,bucket,service ORDER BY bucket,service`
+
 func (s *Store) DeviceLatency(ctx context.Context, id int64, w LatencyWindow, now time.Time) ([]LatencySeries, int64, error) {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -117,7 +129,8 @@ func (s *Store) DeviceLatency(ctx context.Context, id int64, w LatencyWindow, no
 		return nil, 0, err
 	}
 	sourceStep := int64(60)
-	if w.From.Unix() < bucketAt(now.Add(-latencyFineRetention).Unix(), sourceStep) {
+	fineFrom := bucketAt(now.Add(-latencyFineRetention).Unix(), sourceStep)
+	if w.From.Unix() < fineFrom {
 		sourceStep = 3600
 	}
 	step := w.step(sourceStep)
@@ -128,17 +141,12 @@ func (s *Store) DeviceLatency(ctx context.Context, id int64, w LatencyWindow, no
 	// that intersects the requested range, including its two edges.
 	// An IP edit still separates different endpoints. Within the current IP,
 	// retain samples collected on every port and identify them in the TCP tooltip.
-	rows, err := tx.QueryContext(ctx, `
-		SELECT protocol, at / @step * @step AS bucket, CASE WHEN protocol = 'tcp' THEN port ELSE 0 END AS tcp_port,
-		       SUM(replies), SUM(timeouts), SUM(failures),
-		       SUM(errors), SUM(total_ns), COALESCE(MIN(min_ns), 0), COALESCE(MAX(max_ns), 0)
-		FROM device_latency
-		WHERE device_id = @id AND address = @address AND step = @source
-		  AND at >= @start AND at < @end
-		GROUP BY protocol, bucket, tcp_port ORDER BY bucket, tcp_port
-	`, sql.Named("id", id), sql.Named("address", address), sql.Named("source", sourceStep),
-		sql.Named("step", step), sql.Named("start", bucketAt(w.From.Unix(), sourceStep)),
-		sql.Named("end", w.To.Add(-time.Nanosecond).Unix()+1))
+	start, end := bucketAt(w.From.Unix(), sourceStep), w.To.Add(-time.Nanosecond).Unix()+1
+	split := end
+	if hour := bucketAt(end, 3600); sourceStep == 3600 && hour >= fineFrom {
+		split = hour
+	}
+	rows, err := tx.QueryContext(ctx, DeviceLatencySQL, sourceStep, start, split, end, step, id, address)
 	if err != nil {
 		return nil, 0, err
 	}

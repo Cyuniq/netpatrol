@@ -1,13 +1,57 @@
 package web
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"netpatrol/internal/store"
 )
+
+type devicePeriod struct {
+	TrendKey, RangeFrom, RangeTo string
+}
+
+const dateMinute = "2006-01-02T15:04"
+
+func deviceRange(query url.Values, now time.Time) (deviceTrendRange, devicePeriod, error) {
+	key := query.Get("trend")
+	if key != "fixed" {
+		if key == "custom" {
+			key = query.Get("hours") + "h"
+		}
+		trend := selectedDeviceTrend(key)
+		period := devicePeriod{TrendKey: trend.Key}
+		if trend == defaultDeviceTrend {
+			period.TrendKey = ""
+		}
+		return trend, period, nil
+	}
+	period := devicePeriod{"fixed", query.Get("from"), query.Get("to")}
+	from, fromErr := time.ParseInLocation(dateMinute, period.RangeFrom, time.Local)
+	to, toErr := time.ParseInLocation(dateMinute, period.RangeTo, time.Local)
+	if fromErr != nil || toErr != nil || !to.After(from) || to.After(now) || from.Before(now.Truncate(time.Hour).Add(-store.LatencyRetention)) || to.Sub(from) > store.LatencyRetention {
+		return deviceTrendRange{}, period, errors.New("请选择最近 30 天内的过去时段，结束时间须晚于开始时间")
+	}
+	fineFrom := now.Truncate(time.Minute).Add(-24 * time.Hour)
+	for _, edge := range []time.Time{from, to} {
+		if edge.Before(fineFrom) && edge.Unix()%3600 != 0 {
+			return deviceTrendRange{}, period, errors.New("超过 24 小时的探测数据仅保留小时汇总，请将较早的时间边界选在整点。查询该时刻的离线设备可使用巡检分析")
+		}
+	}
+	duration := to.Sub(from)
+	for _, preset := range deviceTrendRanges {
+		if preset.Window.Duration >= duration && (!from.Before(fineFrom) || preset.Window.Step >= time.Hour) {
+			return deviceTrendRange{"fixed", "固定起止时间", preset.StepLabel, store.ProbeTrendWindow{
+				Duration: duration, Step: preset.Window.Step, End: to,
+			}}, period, nil
+		}
+	}
+	return deviceTrendRange{}, period, errors.New("查询时段超过 30 天")
+}
 
 type deviceTrendRange struct {
 	Key, Label, StepLabel string

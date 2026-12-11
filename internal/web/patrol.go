@@ -25,11 +25,19 @@ func (app *application) patrol(w http.ResponseWriter, r *http.Request) {
 func (app *application) patrolData(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, to := positiveID(q.Get("from")), positiveID(q.Get("to"))
-	if from == 0 || to <= from || to > time.Now().Add(time.Minute).UnixMilli() || to-from > 180*24*time.Hour.Milliseconds() {
+	now := time.Now()
+	if q.Has("at") {
+		from = positiveID(q.Get("at"))
+		to = from
+		if from == 0 || from > now.UnixMilli() || q.Has("from") || q.Has("to") {
+			http.Error(w, "请选择不晚于当前时间的有效时间点", http.StatusBadRequest)
+			return
+		}
+	} else if from == 0 || to <= from || to > now.Add(time.Minute).UnixMilli() || to-from > 180*24*time.Hour.Milliseconds() {
 		http.Error(w, "请选择 180 天以内的有效时段", 400)
 		return
 	}
-	spans, err := app.store.PatrolReport(r.Context(), time.UnixMilli(from), time.UnixMilli(to), time.Now(), positiveID(q.Get("area")))
+	spans, err := app.store.PatrolReport(r.Context(), time.UnixMilli(from), time.UnixMilli(to), now, positiveID(q.Get("area")))
 	if err != nil {
 		fail(w, err)
 		return

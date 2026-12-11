@@ -27,9 +27,14 @@
 
 {{define "patrol-controls"}}
 <form class="filters card" id="patrol-range">
+<label>查询方式<select name="mode"><option value="range">按时段</option><option value="point">按时间点</option></select></label>
 <button type="button" class="button" data-period="yesterday">昨日</button><button type="button" class="button" data-period="day">近 24 小时</button><button type="button" class="button" data-period="week">近 7 天</button>
 <label>开始时间<input type="datetime-local" step="1" required name="from"></label><label>结束时间<input type="datetime-local" step="1" required name="to"></label>
+<label hidden>查询时间点<input type="datetime-local" step="1" required name="at" disabled></label>
 <button class="button" type="submit">查询</button></form><p id="patrol-status" role="status"></p>
+<section id="patrol-point" hidden><h2>时间点设备状态</h2>
+<label>显示设备<select id="point-state"><option value="down">离线（不可达）</option><option value="partial">部分异常</option><option value="healthy">正常</option><option value="unknown">无数据</option><option value="">全部状态</option></select></label>
+<div id="point-devices"></div></section>
 <div id="patrol-content" hidden><section class="patrol-ranks"><div><h2>掉线次数排行</h2><div id="rank-count"></div></div><div><h2>累计不可达时长排行</h2><div id="rank-time"></div></div></section>
 <section id="timeline"><h2>区域多设备时间线</h2><p class="patrol-legend"><i class="healthy"></i>正常 <i class="partial"></i>部分异常 <i class="down"></i>不可达 <i class="unknown"></i>无数据</p>
 <p class="muted">拖选任意一行的时间轴，可查看该时段受影响的设备。键盘操作可直接输入起止时间。</p>

@@ -49,6 +49,7 @@ func Handler(db *store.Store, password string, probeErrors []string, discover *d
 		"state": stateLabel, "result": resultLabel, "when": formatTime, "duration": formatDuration,
 		"hourlyProbeCountsSQL": func() string { return store.HourlyProbeCountsSQL },
 		"probeRatesSQL":        func() string { return store.ProbeRatesSQL },
+		"deviceLatencySQL":     func() string { return store.DeviceLatencySQL },
 		"deviceTrendRanges":    func() []deviceTrendRange { return deviceTrendRanges },
 		"ratePercent": func(passed, total int64) string {
 			if total == 0 {
@@ -182,14 +183,14 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 type areaCountsPanel struct {
-	Stats    []store.AreaCounts
-	States   []monitor.State
-	TrendKey string
+	Stats  []store.AreaCounts
+	States []monitor.State
+	devicePeriod
 	PageSize int
 }
 
 func (p areaCountsPanel) AreaURL(id int64, state monitor.State) string {
-	return deviceURL(store.DeviceFilter{AreaID: id, State: state}, 1, p.PageSize, p.TrendKey)
+	return deviceURL(store.DeviceFilter{AreaID: id, State: state}, 1, p.PageSize, p.devicePeriod)
 }
 
 type deviceList struct {
@@ -214,6 +215,30 @@ type deviceList struct {
 	ProbeErrors                    []string
 }
 
+func (d deviceList) historyQuery() string {
+	if d.TrendKey != "fixed" {
+		return ""
+	}
+	end := d.Trend.Window.End
+	return fmt.Sprintf("from=%d&to=%d", end.Add(-d.Trend.Window.Duration).UnixMilli(), end.UnixMilli())
+}
+
+func (d deviceList) PatrolLink() string {
+	link := fmt.Sprintf("/patrol?area=%d", d.Filter.AreaID)
+	if q := d.historyQuery(); q != "" {
+		link += "&" + q
+	}
+	return link
+}
+
+func (d deviceList) TrendLink(id int64) string {
+	link := fmt.Sprintf("/devices/%d", id)
+	if q := d.historyQuery(); q != "" {
+		link += "?" + q
+	}
+	return link + "#latency-history"
+}
+
 func listFilter(query url.Values) store.DeviceFilter {
 	filter := store.DeviceFilter{AreaID: positiveID(query.Get("area")), Keyword: strings.TrimSpace(query.Get("q"))}
 	for _, state := range states {
@@ -224,7 +249,7 @@ func listFilter(query url.Values) store.DeviceFilter {
 	return filter
 }
 
-func deviceURL(filter store.DeviceFilter, page, size int, trendKey string) string {
+func deviceURL(filter store.DeviceFilter, page, size int, period devicePeriod) string {
 	query := make(url.Values)
 	if filter.AreaID > 0 {
 		query.Set("area", strconv.FormatInt(filter.AreaID, 10))
@@ -241,8 +266,12 @@ func deviceURL(filter store.DeviceFilter, page, size int, trendKey string) strin
 	if size > 0 && size != defaultDevicePageSize {
 		query.Set("page_size", strconv.Itoa(size))
 	}
-	if trendKey != "" {
-		query.Set("trend", trendKey)
+	if period.TrendKey != "" {
+		query.Set("trend", period.TrendKey)
+	}
+	if period.TrendKey == "fixed" {
+		query.Set("from", period.RangeFrom)
+		query.Set("to", period.RangeTo)
 	}
 	if len(query) == 0 {
 		return "/devices"
@@ -254,17 +283,13 @@ func (app *application) devices(w http.ResponseWriter, r *http.Request, probeErr
 	ctx := r.Context()
 	query := r.URL.Query()
 	filter := listFilter(query)
-	key := query.Get("trend")
-	if key == "custom" {
-		key = query.Get("hours") + "h"
-	}
-	trend := selectedDeviceTrend(key)
-	trendKey := trend.Key
-	if trendKey == defaultDeviceTrend.Key {
-		trendKey = ""
-	}
 	size := selectedDevicePageSize(query.Get("page_size"))
 	now := time.Now()
+	trend, period, err := deviceRange(query, now)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	page := int(max(1, min(positiveID(query.Get("page")), 1_000_000)))
 	rows, count, err := app.store.DeviceList(ctx, filter, now, size, (page-1)*size, trend.Window)
 	if err != nil {
@@ -279,16 +304,20 @@ func (app *application) devices(w http.ResponseWriter, r *http.Request, probeErr
 	pages := max(0, count-1)/size + 1
 	page = min(page, pages)
 	pageURL := func(n int) string {
-		return deviceURL(filter, n, size, trendKey)
+		return deviceURL(filter, n, size, period)
 	}
-	data := deviceList{areaCountsPanel: areaCountsPanel{Stats: stats, States: states, TrendKey: trendKey, PageSize: size},
+	data := deviceList{areaCountsPanel: areaCountsPanel{Stats: stats, States: states, devicePeriod: period, PageSize: size},
 		Filter: filter, Rows: rows, Trend: trend, TrendRanges: deviceTrendRanges, Page: page, Pages: pages,
 		PageSizes: devicePageSizes, PageLinks: devicePageLinks(page, pages, pageURL), Total: count,
-		Now: now, Refresh: pageURL(page), Clear: deviceURL(store.DeviceFilter{}, 1, size, trendKey), ProbeErrors: probeErrors}
-	if !slices.Contains(deviceTrendRanges, trend) {
+		Now: now, Refresh: pageURL(page), Clear: deviceURL(store.DeviceFilter{}, 1, size, period), ProbeErrors: probeErrors}
+	if trend.Key != "fixed" {
+		data.RangeFrom = now.Add(-time.Hour).Format(dateMinute)
+		data.RangeTo = now.Format(dateMinute)
+	}
+	if trend.Key != "fixed" && !slices.Contains(deviceTrendRanges, trend) {
 		data.CustomHours = int(trend.Window.Duration / time.Hour)
 	}
-	report, err := app.store.ProbeRates(ctx, now, trend.Window.Duration)
+	report, err := app.store.WindowProbeRates(ctx, now, trend.Window)
 	if err != nil {
 		fail(w, err)
 		return
@@ -306,7 +335,7 @@ func (app *application) devices(w http.ResponseWriter, r *http.Request, probeErr
 		data.FirstRow = (page-1)*size + 1
 		data.LastRow = data.FirstRow + len(rows) - 1
 	}
-	exportQuery := strings.TrimPrefix(deviceURL(filter, 1, 0, ""), "/devices")
+	exportQuery := strings.TrimPrefix(deviceURL(filter, 1, 0, devicePeriod{}), "/devices")
 	data.AssetExport = "/exports/assets.csv" + exportQuery
 	data.StatusExport = "/exports/status.csv" + exportQuery
 	if page > 1 {
