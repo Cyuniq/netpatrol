@@ -24,6 +24,8 @@
 <label id="keyword-label">名称、编号或 IP<input type="search" name="keyword"></label>
 <label id="area-label">区域<select name="area"></select></label>
 <label id="state-label">状态<select name="state"></select></label>
+<label id="period-label" data-sql="{{probeRatesSQL}}">统计时长<select name="period">{{range deviceTrendRanges}}<option value="{{.Window.Duration.Minutes}}" {{if eq .Key "24h"}}selected{{end}}>{{.Label}}</option>{{end}}<option value="custom">自定义时长</option></select></label>
+<label id="hours-label" hidden>小时数<input type="number" name="hours" min="1" max="720" value="48" required disabled></label>
 <label id="from-label">起始日期<input type="date" name="from"></label><label id="to-label">结束日期<input type="date" name="to"></label>
 <button class="button" type="submit">查询</button></form>
 <form id="workbench" class="card panel" hidden>

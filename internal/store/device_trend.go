@@ -29,12 +29,7 @@ func readProbeTrends(ctx context.Context, tx *sql.Tx, views []DeviceView, at tim
 	if err != nil {
 		return err
 	}
-	sourceStep := int64(60)
-	if window.Duration >= latencyFineRetention {
-		sourceStep = 3600
-	}
-	last := bucketAt(at.Unix(), sourceStep)
-	first := last - int64(window.Duration/time.Second) + sourceStep
+	sourceStep, first, end := probeRateWindow(at, window.Duration)
 	stepSeconds := int64(window.Step / time.Second)
 	bucketCount := int(window.Duration / window.Step)
 	// Start all curves at the same source bucket and use sample counts when
@@ -46,10 +41,10 @@ func readProbeTrends(ctx context.Context, tx *sql.Tx, views []DeviceView, at tim
 		CROSS JOIN devices d
 		CROSS JOIN device_latency h
 		WHERE d.id = j.value AND h.device_id = d.id AND h.address = d.address
-		  AND h.step = @source AND h.at BETWEEN @first AND @last
+		  AND h.step = @source AND h.at >= @first AND h.at < @end
 		  AND (h.replies > 0 OR h.timeouts > 0)
 		GROUP BY h.device_id, h.protocol, bucket
-	`, sql.Named("ids", string(ids)), sql.Named("first", first), sql.Named("last", last),
+	`, sql.Named("ids", string(ids)), sql.Named("first", first), sql.Named("end", end),
 		sql.Named("step", stepSeconds), sql.Named("source", sourceStep))
 	if err != nil {
 		return err

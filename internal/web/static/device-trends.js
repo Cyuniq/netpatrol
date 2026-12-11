@@ -39,15 +39,20 @@
 
   drawTrends();
   document.addEventListener("htmx:afterSwap", drawTrends);
-  document.querySelector("select[name=trend]")?.addEventListener("change", event => {
-    event.target.form.requestSubmit();
-  });
   document.addEventListener("change", event => {
+    if (event.target.matches(".device-range select")) {
+      const form = event.target.form;
+      const custom = event.target.value === "custom";
+      form.querySelector("[data-custom]").hidden = form.querySelector("[data-apply]").hidden = !custom;
+      form.elements.hours.disabled = !custom;
+      if (custom) form.elements.hours.focus();
+      else form.requestSubmit();
+    }
     if (event.target.matches(".device-page-size")) event.target.form.requestSubmit();
   });
   document.addEventListener("htmx:beforeSwap", event => {
     if (event.detail.target.id === "device-results" &&
-        document.activeElement?.closest(".device-pagination")) {
+        document.activeElement?.closest(".device-pagination, .device-range")) {
       event.detail.shouldSwap = false;
     }
   });

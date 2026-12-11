@@ -48,9 +48,17 @@ func Handler(db *store.Store, password string, probeErrors []string, discover *d
 	pages, err := template.New("").Funcs(template.FuncMap{
 		"state": stateLabel, "result": resultLabel, "when": formatTime, "duration": formatDuration,
 		"hourlyProbeCountsSQL": func() string { return store.HourlyProbeCountsSQL },
-		"hopSamplesSQL":        func() string { return store.HopSamplesSQL },
-		"relatedPathSQL":       func() string { return store.RelatedPathSQL },
-		"patrolSQL":            func() string { return store.PatrolReportSQL }, "deviceTraceSQL": func() string { return store.DeviceTraceSQL },
+		"probeRatesSQL":        func() string { return store.ProbeRatesSQL },
+		"deviceTrendRanges":    func() []deviceTrendRange { return deviceTrendRanges },
+		"ratePercent": func(passed, total int64) string {
+			if total == 0 {
+				return "无数据"
+			}
+			return fmt.Sprintf("%.2f%%", 100*float64(passed)/float64(total))
+		},
+		"hopSamplesSQL":  func() string { return store.HopSamplesSQL },
+		"relatedPathSQL": func() string { return store.RelatedPathSQL },
+		"patrolSQL":      func() string { return store.PatrolReportSQL }, "deviceTraceSQL": func() string { return store.DeviceTraceSQL },
 		"age": stateAge, "successRate": successRateLabel,
 		"nowMillis": func() int64 { return time.Now().UnixMilli() },
 		"rtt":       func(d time.Duration) string { return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond)) },
@@ -82,6 +90,7 @@ func Handler(db *store.Store, password string, probeErrors []string, discover *d
 		})
 	}
 	mux.HandleFunc("GET /devices/new", app.newDevice)
+	mux.HandleFunc("GET /devices/probe-rates", app.probeRates)
 	mux.HandleFunc("GET /imports/csv", app.showImport)
 	mux.HandleFunc("GET /static/template.csv", downloadAssetTemplate)
 	mux.HandleFunc("POST /imports/csv/preview", app.previewImport)
@@ -190,6 +199,10 @@ type deviceList struct {
 	Filter                         store.DeviceFilter
 	Trend                          deviceTrendRange
 	TrendRanges                    []deviceTrendRange
+	CustomHours                    int
+	Rates                          map[int64]store.ProbeRateRow
+	Fleet                          store.ProbeRateRow
+	RateEnd                        time.Time
 	Path                           string
 	Page, Pages, Total             int
 	PageSizes                      []int
@@ -241,7 +254,11 @@ func (app *application) devices(w http.ResponseWriter, r *http.Request, probeErr
 	ctx := r.Context()
 	query := r.URL.Query()
 	filter := listFilter(query)
-	trend := selectedDeviceTrend(query.Get("trend"))
+	key := query.Get("trend")
+	if key == "custom" {
+		key = query.Get("hours") + "h"
+	}
+	trend := selectedDeviceTrend(key)
 	trendKey := trend.Key
 	if trendKey == defaultDeviceTrend.Key {
 		trendKey = ""
@@ -268,6 +285,23 @@ func (app *application) devices(w http.ResponseWriter, r *http.Request, probeErr
 		Filter: filter, Rows: rows, Trend: trend, TrendRanges: deviceTrendRanges, Page: page, Pages: pages,
 		PageSizes: devicePageSizes, PageLinks: devicePageLinks(page, pages, pageURL), Total: count,
 		Now: now, Refresh: pageURL(page), Clear: deviceURL(store.DeviceFilter{}, 1, size, trendKey), ProbeErrors: probeErrors}
+	if !slices.Contains(deviceTrendRanges, trend) {
+		data.CustomHours = int(trend.Window.Duration / time.Hour)
+	}
+	report, err := app.store.ProbeRates(ctx, now, trend.Window.Duration)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	data.RateEnd = time.Unix(report.To, 0)
+	data.Rates = make(map[int64]store.ProbeRateRow, len(report.Rows))
+	for _, row := range report.Rows {
+		data.Rates[row.ID] = row
+		data.Fleet.PingPassed += row.PingPassed
+		data.Fleet.PingTotal += row.PingTotal
+		data.Fleet.TCPPassed += row.TCPPassed
+		data.Fleet.TCPTotal += row.TCPTotal
+	}
 	if count > 0 {
 		data.FirstRow = (page-1)*size + 1
 		data.LastRow = data.FirstRow + len(rows) - 1

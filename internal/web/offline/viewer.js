@@ -8,6 +8,24 @@
   const probeColumns = ["Ping 探测", "TCP 探测"];
   const probeFields = `json_extract(r.snapshot,'$.last_round') AS last_round, ${hourlyCounts}`;
   const latestResultJoin = "LEFT JOIN latest_results r ON r.device_id=d.id AND r.version=d.version";
+  const rate = (passed, total) => total ? (100 * passed / total).toFixed(2) + "%" : "无数据";
+
+  function periodRates() {
+    const minutes = fields.period.value === "custom" ? Number(fields.hours.value)*60 : Number(fields.period.value);
+    const step = minutes > 1440 ? 3600 : 60;
+    const end = Math.floor(at / (1000 * step)) * step;
+    const rows = query.rows(byId("period-label").dataset.sql, [step, end - minutes*60, end]);
+    const devices = new Map();
+    let pingPassed=0, pingTotal=0, tcpPassed=0, tcpTotal=0;
+    for (const row of rows) {
+      devices.set(row.id,row);
+      pingPassed+=row.ping_passed;
+      pingTotal+=row.ping_total;
+      tcpPassed+=row.tcp_passed;
+      tcpTotal+=row.tcp_total;
+    }
+    return {devices, ping:rate(pingPassed,pingTotal), tcp:rate(tcpPassed,tcpTotal)};
+  }
 
   function probeCells(rawRound, pingSent, pingReplies, tcpTotal, tcpPassed) {
     const round = JSON.parse(rawRound) || {};
@@ -167,9 +185,8 @@
       if (tab === "devices") {
         sql = `SELECT d.id AS ID,d.code AS 设备编号,d.name AS 名称,a.name AS 区域,d.address AS IP,d.port AS TCP端口,
           ${deviceState} AS 状态,r.completed_ns/1000000 AS 最后探测,
-          ${probeFields}
+          json_extract(r.snapshot,'$.last_round') AS last_round
           FROM devices d JOIN areas a ON a.id=d.area_id ${latestResultJoin}`;
-        params.unshift(lastMinute - 59, lastMinute);
         if (fields.area.value) filter("d.area_id=?",Number(fields.area.value));
         if (fields.state.value) filter(deviceState+"=?",fields.state.value);
         order = "d.id";
@@ -191,9 +208,16 @@
     if (filters.length) sql += " WHERE "+filters.map(f=>"("+f+")").join(" AND ");
     const result = query.page(sql+" ORDER BY "+order, params, page, size);
     if (tab === "devices") {
-      result.columns.splice(-5, 5, ...probeColumns);
+      const rates = periodRates();
+      result.columns.splice(-1, 1, "Ping 探测\n全部设备 "+rates.ping, "TCP 探测\n全部设备 "+rates.tcp);
       for (const row of result.rows) {
-        row.push(...probeCells(...row.splice(-5)));
+        const last = JSON.parse(row.pop()) || {};
+        const device = rates.devices.get(Number(row[0]));
+        for (const protocol of ["ping","tcp"]) {
+          const value = last[protocol];
+          const rtt = value?.outcome === "passed" ? " · "+((value.rtt_ns || 0)/1e6).toFixed(1)+" ms" : "";
+          row.push("成功率 "+rate(device[protocol+"_passed"],device[protocol+"_total"])+"\n最近 "+(outcomes[value?.outcome] || "—")+rtt);
+        }
       }
     }
     for (const row of result.rows) result.columns.forEach((name,i)=>{
@@ -237,6 +261,8 @@
     for (const button of byId("tabs").querySelectorAll("button"))
       button.setAttribute("aria-pressed",String(button.dataset.tab===tab));
     byId("heading").textContent=titles[tab];
+    byId("period-label").hidden=tab!=="devices";
+    byId("hours-label").hidden=fields.hours.disabled=tab!=="devices" || fields.period.value!=="custom";
     const analysis = tab==="patrol";
     byId("patrol").hidden=!analysis;
     byId("heading").hidden=analysis;
@@ -268,6 +294,7 @@
       db=new SQL.Database(new Uint8Array(await file.arrayBuffer()));
       db.run("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON");
       query=new OfflineQueries(db,at);
+      fields.period.value = "1440";
       const areas=query.rows("SELECT id,name FROM areas UNION SELECT area_id,area_name FROM state_events ORDER BY name");
       fields.area.replaceChildren(new Option("全部区域",""),...areas.map(a=>new Option(a.name,a.id)));
       byId("patrol-area").replaceChildren(new Option("全部区域","0"),...areas.map(a=>new Option(a.name,a.id)));
@@ -288,6 +315,12 @@
     } finally { picker.disabled=false; picker.value=""; }
   };
   fields.state.replaceChildren(new Option("全部状态",""), ...Object.entries(states).map(([v,s])=>new Option(s,v)));
+  fields.period.onchange=()=>{
+    const custom=fields.period.value==="custom";
+    byId("hours-label").hidden=fields.hours.disabled=!custom;
+    if(custom) fields.hours.focus();
+    else {page=0; render();}
+  };
   for (const button of byId("tabs").querySelectorAll("button")) button.onclick=()=>selectTab(button.dataset.tab);
   for (const id of ["filters","workbench"]) byId(id).onsubmit=event=>{event.preventDefault();page=0;render();};
   byId("tables").onchange=()=>{selectTable();page=0;render();};

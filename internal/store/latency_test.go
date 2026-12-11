@@ -50,6 +50,14 @@ func TestDeviceLatencyAggregatesAcceptedObservationsAndRetainsHours(t *testing.T
 	if err != nil || step != 60 || len(curves[0].Points) != 2 || len(curves[1].Points) != 1 {
 		t.Fatalf("minute result: %+v step=%d err=%v", curves, step, err)
 	}
+	rates, err := db.ProbeRates(ctx, window.To.Add(45*time.Second), time.Hour)
+	if err != nil || rates.To != window.To.Unix() || len(rates.Rows) != 1 {
+		t.Fatalf("minute success window: %+v (%v)", rates, err)
+	}
+	row := rates.Rows[0]
+	if row.PingPassed != 2 || row.PingTotal != 2 || row.TCPPassed != 0 || row.TCPTotal != 2 {
+		t.Fatalf("valid attempts: %+v", row)
+	}
 	ping, tcp := curves[0].Points[0], curves[1].Points[0]
 	if ping.LatencyStats != (LatencyStats{Replies: 2, Total: two + four, Min: two, Max: four}) ||
 		curves[0].Points[1].LatencyStats != (LatencyStats{Errors: 1}) ||
@@ -77,6 +85,14 @@ func TestDeviceLatencyAggregatesAcceptedObservationsAndRetainsHours(t *testing.T
 	if err != nil || len(curves[0].Points) != 1 || len(curves[1].Points) != 1 ||
 		len(curves[1].Points[0].TCPPorts) != 1 || curves[1].Points[0].TCPPorts[0].Port != 443 {
 		t.Fatalf("a port edit hid the retained hourly data: %+v (%v)", curves, err)
+	}
+	rates, err = db.ProbeRates(ctx, after.Add(42*time.Minute), 7*24*time.Hour)
+	if err != nil || rates.From != after.Add(-7*24*time.Hour).Unix() || rates.To != after.Unix() || len(rates.Rows) != 1 {
+		t.Fatalf("weekly success window: %+v (%v)", rates, err)
+	}
+	row = rates.Rows[0]
+	if row.PingPassed != 2 || row.PingTotal != 2 || row.TCPTotal != 0 {
+		t.Fatalf("weekly success after pruning and port edit: %+v", row)
 	}
 }
 
@@ -139,7 +155,7 @@ func TestDeviceTrendContinuesAcrossPortChanges(t *testing.T) {
 		tcp[1].Timeouts != 0 || len(tcp[2].TCPPorts) != 1 || tcp[2].TCPPorts[0].Port != updated.Port || tcp[2].Timeouts != 1 {
 		t.Fatalf("wrong per-port breakdown: %+v", tcp)
 	}
-	page, _, err := db.DeviceList(ctx, DeviceFilter{DeviceID: id}, window.To, 50, 0,
+	page, _, err := db.DeviceList(ctx, DeviceFilter{DeviceID: id}, start.Add(3*time.Minute), 50, 0,
 		ProbeTrendWindow{Duration: 3 * time.Minute, Step: time.Minute})
 	if err != nil || len(page) != 1 || len(page[0].TCPTrend) != 3 || len(page[0].PingTrend) != 3 {
 		t.Fatalf("wrong list history: %+v (%v)", page, err)

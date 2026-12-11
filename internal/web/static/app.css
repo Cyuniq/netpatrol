@@ -57,6 +57,10 @@ nav { display: flex; gap: 1rem; }
 .latency-chart { height: 385px; }
 .probe-timeout-key { color: #a1263b; }
 .probe-cell { min-width: 8rem; }
+.device-range, .device-range label { display: flex; align-items: center; gap: .5rem; }
+.device-range { flex-wrap: wrap; }
+.device-range [hidden] { display: none; }
+.device-range input[type=number] { width: 5rem; }
 .probe-trend { display: table; overflow: hidden; margin-top: .3rem; border: 1px solid var(--line); border-radius: .25rem; background: #f5f8f9; }
 .probe-trend:hover { border-color: var(--accent); }
 .probe-trend canvas { display: block; width: 112px; height: 26px; }

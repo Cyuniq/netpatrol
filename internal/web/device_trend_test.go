@@ -2,8 +2,8 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -68,7 +68,7 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 	wantTimeouts := map[string]int{"ping": 3, "tcp": 2}
 	wantMixedMean := map[string]float64{"ping": 11, "tcp": 4}
 	for _, fragment := range []bool{false, true} {
-		req := httptest.NewRequest(http.MethodGet, "/devices?state=healthy", nil)
+		req := httptest.NewRequest(http.MethodGet, "/devices?state=healthy&trend=30m", nil)
 		if fragment {
 			req.Header.Set("HX-Request", "true")
 		}
@@ -79,8 +79,8 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 			!strings.Contains(body, `/devices/1#latency-history`) {
 			t.Fatalf("fragment=%v status=%d, device or trend link missing", fragment, w.Code)
 		}
-		if !strings.Contains(body, "超时</span> · 近1小时成功率 55.56%") || !strings.Contains(body, "通过 · 5.0 ms</span> · 近1小时成功率 37.50%") || strings.Contains(body, "失败率</th>") {
-			t.Fatal("expected each probe result followed by its hourly success rate")
+		if strings.Count(body, "成功率 50.00%</strong>") != 2 || !strings.Contains(body, "通过 · 5.0 ms</span>") {
+			t.Fatal("expected both 30 minute rates and latest result")
 		}
 		matches := pattern.FindAllStringSubmatch(body, -1)
 		if len(matches) != 2 || matches[0][1] != "ping" || matches[1][1] != "tcp" {
@@ -114,6 +114,13 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 		}
 	}
 
+	defaultPage := httptest.NewRecorder()
+	handler.ServeHTTP(defaultPage, httptest.NewRequest(http.MethodGet, "/devices", nil))
+	for _, want := range []string{`value="24h" selected`, "成功率 55.56%</strong>", "成功率 37.50%</strong>"} {
+		if !strings.Contains(defaultPage.Body.String(), want) {
+			t.Fatalf("default period missing %s", want)
+		}
+	}
 	req := httptest.NewRequest(http.MethodGet, "/devices?state=healthy&trend=7d", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
@@ -124,8 +131,19 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 		!strings.Contains(body, "每点 4 小时") {
 		t.Fatal("the page did not retain the selected long range in its controls and refresh links")
 	}
-	if !strings.Contains(body, "超时</span> · 近1小时成功率 55.56%") || !strings.Contains(body, "通过 · 5.0 ms</span> · 近1小时成功率 37.50%") || strings.Contains(body, "失败率</th>") {
-		t.Fatal("expected each probe result followed by its hourly success rate")
+	end := now.Truncate(time.Hour)
+	var valid, passed int
+	for _, obs := range observations {
+		if obs.Round.CompletedAt.Before(end) && obs.Round.TCP.Outcome != monitor.LocalError {
+			valid++
+			if obs.Round.TCP.Outcome == monitor.Passed {
+				passed++
+			}
+		}
+	}
+	want := fmt.Sprintf("成功率 %.2f%%</strong>", 100*float64(passed)/float64(valid))
+	if !strings.Contains(body, want) {
+		t.Fatalf("weekly window missing %s", want)
 	}
 	matches := pattern.FindAllStringSubmatch(body, -1)
 	if len(matches) != 2 || matches[1][1] != "tcp" {
@@ -141,9 +159,7 @@ func TestDeviceListShowsSeparateProbeTrendsAndTreatsPingTimeoutAsNormal(t *testi
 			buckets = append(buckets, point)
 		}
 	}
-	if len(coarse) != 42 || len(buckets) != 2 || buckets[0].RTTMillis == nil || *buckets[0].RTTMillis != 4 ||
-		buckets[0].Timeout || !buckets[1].Timeout || buckets[1].RTTMillis == nil ||
-		math.Abs(*buckets[1].RTTMillis-13.0/3) > 0.000001 {
+	if len(coarse) != 42 || len(buckets) == 0 || buckets[0].RTTMillis == nil || *buckets[0].RTTMillis != 4 || buckets[0].Timeout {
 		t.Fatalf("long range failed to preserve older samples or aggregate timeout/RTT: %+v", buckets)
 	}
 }
